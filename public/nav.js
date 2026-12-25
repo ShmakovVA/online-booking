@@ -18,7 +18,12 @@ const logout = () =>
 
 export function drawNav(me) {
   nav.replaceChildren(
-    h('b', {}, 'Онлайн-запись'),
+    h(
+      'b',
+      { className: 'brand' },
+      h('span', { className: 'orbit' }),
+      h('span', { className: 'brand-name' }, 'Онлайн-запись'),
+    ),
     ...(me.user
       ? [
           h('a', { href: '/admin' }, me.isAdmin ? 'Календарь' : 'Создать календарь'),

@@ -114,3 +114,50 @@ test('[N4] обрыв связи: ошибка видна, повтор сраб
   await page.getByRole('button', { name: 'Подтвердить' }).click();
   await expect(page.getByRole('heading', { name: 'Вы записаны' })).toBeVisible();
 });
+
+test('[N2] экран 320 точек: без прокрутки вбок, кнопки не ниже 44 точек', async ({ page, app }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  const c = await makeCalendar(app.url, { format: 'group', capacity: 2 });
+  const p = person('Константин', 'Константинопольский');
+  await apiClient(app.url).book(c.slug, c.startsAt, p);
+  const check = async (where) => {
+    const { width, small } = await page.evaluate(() => ({
+      width: document.documentElement.scrollWidth,
+      small: [...document.querySelectorAll('button, header a, a.button, select, input')]
+        .filter((el) => el.getBoundingClientRect().height < 44)
+        .map((el) => el.outerHTML.slice(0, 80)),
+    }));
+    expect(width, where).toBeLessThanOrEqual(320);
+    expect(small, where).toEqual([]);
+  };
+  await page.goto('/');
+  await expect(box(page, 'Вход')).toBeVisible();
+  await check('главная');
+  await pickSlot(page, c.slug, '11:00');
+  await check('календарь');
+  await loginUi(page, c.owner.phone, '/admin');
+  await expect(box(page, 'Предстоящие записи').locator('.row')).toHaveCount(1);
+  await check('администратор');
+});
+
+test('[N6] анимация спокойная и отключается системной настройкой', async ({ page }) => {
+  const running = () =>
+    page.evaluate(() =>
+      document.getAnimations().map((a) => ({
+        properties: a.effect.getKeyframes().flatMap((k) => Object.keys(k)),
+        duration: a.effect.getTiming().duration,
+      })),
+    );
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.goto('/');
+  await expect(box(page, 'Вход')).toBeVisible();
+  const animations = await running();
+  expect(animations.length).toBeGreaterThan(0);
+  const technical = new Set(['offset', 'computedOffset', 'easing', 'composite', 'transform', 'opacity']);
+  for (const a of animations) {
+    expect(a.duration).toBeGreaterThanOrEqual(7000);
+    expect(a.properties.filter((name) => !technical.has(name))).toEqual([]);
+  }
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  expect(await running()).toEqual([]);
+});

@@ -11,7 +11,7 @@
     "prepare": "git config core.hooksPath .githooks || true",
     "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js",
     "test:e2e": "playwright test",
-    "artifacts": "ARTIFACTS=1 playwright test",
+    "artifacts": "ARTIFACTS=1 playwright test && ARTIFACTS=1 npm run lighthouse",
     "format": "prettier --write . && eslint --fix . && stylelint --fix public/*.css && markdownlint-cli2 --fix",
     "lint": "npm run lint:format && npm run lint:js && npm run lint:types && npm run lint:css && npm run lint:html && npm run lint:md && npm run lint:unused && npm run lint:dup && npm run lint:docker && npm run lint:ci",
     "lint:format": "prettier --check .",
@@ -29,13 +29,15 @@
     "trivy:image": "docker build -t online-booking:local . && ./scripts/trivy-image.sh",
     "check": "npm run lint && npm test && npm run test:e2e && npm run trivy",
     "deploy": "wrangler deploy",
-    "container:check": "./scripts/container-check.sh"
+    "container:check": "./scripts/container-check.sh",
+    "lighthouse": "node scripts/lighthouse.mjs"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.10.0",
     "@eslint/js": "^10.0.1",
     "@playwright/test": "1.63.0",
     "@types/node": "^26.6.12",
+    "chrome-launcher": "^1.2.3",
     "eslint": "^10.17.0",
     "eslint-plugin-n": "^18.6.0",
     "eslint-plugin-playwright": "^2.12.3",
@@ -48,6 +50,7 @@
     "html-validate": "^11.30.0",
     "jscpd": "^5.4.4",
     "knip": "^6.58.0",
+    "lighthouse": "^13.9.1",
     "markdownlint-cli2": "^0.25.0",
     "prettier": "^3.10.3",
     "stylelint": "^18.3.0",

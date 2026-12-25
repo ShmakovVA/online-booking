@@ -4,7 +4,7 @@ import { HttpError } from './errors.js';
 import { createGoogle } from './google.js';
 import { validSignature } from './webhook.js';
 
-const TYPES = { js: 'text/javascript', css: 'text/css', html: 'text/html' };
+const TYPES = { js: 'text/javascript', css: 'text/css', html: 'text/html', svg: 'image/svg+xml' };
 const isPage = (path) => ['/', '/admin', '/my'].includes(path) || /^\/c\/[\w-]+$/.test(path);
 const MAX_BODY = 64 * 1024;
 

@@ -45,11 +45,13 @@
 | N3         | `src/app.js`, `src/auth.js`, `public/dom.js`   | `e2e/api.spec.js`, `e2e/quality.spec.js`                        |
 | N4         | `src/webhook.js`, `src/db.js`, `public/dom.js` | `e2e/webhook.spec.js`, `e2e/api.spec.js`, `e2e/quality.spec.js` |
 | N5         | `public/dom.js`                                | `e2e/quality.spec.js`                                           |
+| N6         | `public/style.css`, `public/index.html`        | `e2e/quality.spec.js`                                           |
 | C1         | `worker/index.js`, `wrangler.jsonc`            | `e2e/worker.spec.js`                                            |
 | C2         | `Dockerfile`, `compose.yaml`                   | CI: `scripts/container-check.sh`                                |
 | Q1         | `eslint.config.js`, `.githooks/pre-commit`     | CI: `npm run lint`                                              |
 | Q2         | `scripts/tool.mjs`, `trivy.yaml`               | CI: `npm run trivy`, `npm run trivy:image`                      |
 | Q3         | `test/docs.test.js`                            | `test/docs.test.js`                                             |
+| Q4         | `scripts/lighthouse.mjs`                       | CI: `npm run lighthouse`                                        |
 
 ## Устройство тестов
 

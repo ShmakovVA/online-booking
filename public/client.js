@@ -79,6 +79,7 @@ export async function calendar(me, slug) {
       }
       drawNav(await api('/me'));
       main.replaceChildren(
+        h('div', { className: 'orbit big' }),
         h('h1', {}, 'Вы записаны'),
         h('section', {}, h('h2', {}, c.title), h('p', {}, when(chosen, tz)), h('a', { href: '/my' }, 'Мои записи')),
       );

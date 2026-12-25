@@ -29,6 +29,18 @@ test('[Q3] у каждого требования есть код, провер�
   }
 });
 
+test('[Q3] каждое требование входит в план, каждый план есть в оглавлении', () => {
+  const index = read('docs/PLAN.md');
+  const plans = readdirSync('docs/plans');
+  const planned = new Set();
+  for (const file of plans) {
+    assert.ok(index.includes(`(plans/${file})`), `нет в PLAN.md: ${file}`);
+    const section = read(`docs/plans/${file}`).split('## Требования', 2)[1].split('## Шаги', 1)[0];
+    for (const [id] of section.matchAll(/\b[A-Z]\d(?:\.\d)?\b/g)) planned.add(id);
+  }
+  assert.deepEqual(planned, new Set(spec));
+});
+
 test('[Q3] тесты ссылаются только на существующие требования', () => {
   for (const file of tests) {
     const titles = read(file)
@@ -43,6 +55,7 @@ test('[Q3] тесты ссылаются только на существующ�
 
 test('[Q3] ссылки в документах ведут на существующие файлы', () => {
   const docs = [
+    ...readdirSync('docs/plans').map((f) => `docs/plans/${f}`),
     'README.md',
     'AGENTS.md',
     ...readdirSync('docs')
