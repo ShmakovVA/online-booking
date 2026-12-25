@@ -1,7 +1,8 @@
 FROM node:24-alpine AS base
 # Собираем в /out только то, без чего Node.js не запускается, и пустую папку данных с нужным владельцем.
 # База пакетов apk копируется намеренно: без неё Trivy не увидел бы библиотеки и молча считал образ чистым.
-RUN set -eu; mkdir -p /out/app/data; \
+# hadolint ignore=DL3017 -- исправления безопасности выходят раньше, чем обновляется базовый образ
+RUN set -eu; apk upgrade --no-cache; mkdir -p /out/app/data; \
   for file in /usr/local/bin/node /lib/ld-musl-*.so.1 /usr/lib/libstdc++.so.6 /usr/lib/libgcc_s.so.1 \
     /etc/os-release /etc/alpine-release $(find /lib/apk/db /usr/lib/apk/db -name installed 2>/dev/null); do \
     mkdir -p "/out$(dirname "$file")"; cp -L "$file" "/out$file"; \

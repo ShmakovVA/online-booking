@@ -27,6 +27,8 @@ npx wrangler deploy
 openssl rand -hex 32 | npx wrangler secret put WEBHOOK_SECRET
 ```
 
+После первой выкладки каждое изменение в ветке `main` публикует Cloudflare Workers Builds.
+
 Адрес сервиса задаёт `PUBLIC_URL` в `wrangler.jsonc`. Пока не задан `GOOGLE_CLIENT_ID`, расписания открываются, но войти и записаться нельзя.
 
 ## Вход через Google

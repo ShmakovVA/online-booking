@@ -1,5 +1,7 @@
 # Онлайн-запись
 
+[![CI](https://github.com/ShmakovVA/online-booking/actions/workflows/ci.yml/badge.svg)](https://github.com/ShmakovVA/online-booking/actions/workflows/ci.yml)
+
 Прототип сервиса онлайн-записи: администратор настраивает расписание и получает ссылку, клиенты записываются по ней сами.
 
 **Живая версия:** <https://online-booking.v-e67.workers.dev> (вход через Google, затем любой номер и код `0000`).
