@@ -34,90 +34,35 @@ body {
 
 /*
  * Небо неподвижно. Двигаются только маленькие элементы: отдельные звёзды и спутник.
- * Движение целых слоёв замедляло браузеры без видеокарты в 3–5 раз.
+ * Замеры в Firefox и WebKit без видеокарты: движение целых слоёв, размытые тени и небо
+ * из множества градиентов замедляют страницу в 2–5 раз.
  */
 .sky {
   position: fixed;
   inset: 0;
   z-index: -1;
   overflow: hidden;
-  background: radial-gradient(90% 60% at 85% 0%, #15233f 0%, transparent 70%), var(--void);
+  background: var(--void) url('/stars.svg');
   pointer-events: none;
 }
 
-.stars {
-  position: absolute;
-  inset: 0;
-  background-size: 400px 400px;
-}
-
-.stars.far {
-  background-image:
-    radial-gradient(1px 1px at 24px 38px, #7f8fb3, transparent),
-    radial-gradient(1px 1px at 92px 214px, #93a4c9, transparent),
-    radial-gradient(1px 1px at 148px 92px, #7f8fb3, transparent),
-    radial-gradient(1px 1px at 203px 331px, #93a4c9, transparent),
-    radial-gradient(1px 1px at 266px 168px, #7f8fb3, transparent),
-    radial-gradient(1px 1px at 311px 57px, #93a4c9, transparent),
-    radial-gradient(1px 1px at 372px 287px, #7f8fb3, transparent),
-    radial-gradient(1px 1px at 51px 352px, #93a4c9, transparent);
-}
-
-.stars.near {
-  background-image:
-    radial-gradient(1.6px 1.6px at 71px 128px, var(--star), transparent),
-    radial-gradient(1.4px 1.4px at 238px 262px, var(--ice), transparent),
-    radial-gradient(1.8px 1.8px at 346px 141px, var(--sun), transparent),
-    radial-gradient(1.4px 1.4px at 174px 383px, var(--star), transparent);
-}
-
+/* Свечение края нарисовано градиентом: размытая тень такого размера стоит в разы дороже. */
 .planet {
   position: absolute;
-  top: 82%;
+  top: 76%;
   left: 50%;
-  width: max(1500px, 150vw);
+  width: max(1600px, 160vw);
   aspect-ratio: 1;
-  border-radius: 50%;
-  background: radial-gradient(circle at 62% 0%, #1b2c4d 0%, #0b1322 22%, var(--void) 45%);
-  box-shadow:
-    0 -1px 0 #9fdcff99,
-    0 -6px 26px #9fdcff40,
-    60px -30px 120px #ffb86b26;
+  background: radial-gradient(
+    circle closest-side,
+    #0b1322 60%,
+    #1b2c4d 93.6%,
+    #9fdcff 93.9%,
+    #35506f 94.2%,
+    #9fdcff1f 95.5%,
+    transparent 100%
+  );
   translate: -50% 0;
-}
-
-/* Знак: спутник на орбите. */
-.orbit {
-  position: relative;
-  display: inline-block;
-  flex: none;
-  width: 28px;
-  height: 28px;
-  border: 1.5px solid var(--edge);
-  border-radius: 50%;
-}
-
-.orbit::before {
-  position: absolute;
-  inset: 32%;
-  border-radius: 50%;
-  background: var(--sun);
-  content: '';
-}
-
-.orbit::after {
-  position: absolute;
-  inset: -4px;
-  border-radius: 50%;
-  background: radial-gradient(circle 3.5px at 50% 4px, var(--ice) 92%, transparent);
-  content: '';
-}
-
-.orbit.big {
-  display: block;
-  width: 84px;
-  height: 84px;
-  margin: 8px 0 20px;
 }
 
 /* Живые звёзды и спутник: по несколько точек, поэтому почти ничего не стоят. */
@@ -130,29 +75,29 @@ body {
   background: var(--star);
 }
 
-.star:nth-of-type(3) {
+.star:nth-of-type(1) {
   top: 14%;
   left: 12%;
 }
 
-.star:nth-of-type(4) {
+.star:nth-of-type(2) {
   top: 31%;
   left: 88%;
   background: var(--sun);
 }
 
-.star:nth-of-type(5) {
+.star:nth-of-type(3) {
   top: 55%;
   left: 6%;
   background: var(--ice);
 }
 
-.star:nth-of-type(6) {
+.star:nth-of-type(4) {
   top: 68%;
   left: 94%;
 }
 
-.star:nth-of-type(7) {
+.star:nth-of-type(5) {
   top: 9%;
   left: 63%;
   background: var(--ice);
