@@ -123,6 +123,15 @@ export function createGoogle(db, config = { required: false, publicUrl: '' }) {
             .get(sha(token), now)
         : undefined,
 
+    /**
+    Номер, который этот аккаунт Google подтверждал последним: подсказка для повторного входа.
+    */
+    lastPhone: (googleUser) =>
+      googleUser
+        ? (db.prepare('SELECT phone FROM users WHERE google_sub = ? ORDER BY id DESC').get(googleUser.sub)?.phone ??
+          null)
+        : null,
+
     logout: (token) => token && db.prepare('DELETE FROM google_sessions WHERE token_hash = ?').run(sha(token)),
 
     /**

@@ -23,7 +23,7 @@ const WEBHOOK = { delivered: 'доставлен', pending: 'в очереди',
 const REFRESH_MS = 3000;
 let refreshTimer;
 
-export function home(me) {
+export function home(me, phone) {
   const gate = googleGate(me);
   const box = h('section');
   const start = (data) =>
@@ -52,18 +52,18 @@ export function home(me) {
           ),
       ),
     );
-  start({ ...me.user });
+  start({ ...me.user, ...(phone && { phone }) });
+  const register = (number) => {
+    start({ phone: number });
+    box.querySelector('input').focus();
+  };
+  const login = loginBox(me, ({ isAdmin }) => location.assign(isAdmin ? '/admin' : '/my'), register);
+  // Кто уже входил с этим аккаунтом Google, видит вход первым, с подставленным номером.
+  const forms = me.google.phone && !phone ? [login, box] : [box, login];
   main.replaceChildren(
     h('h1', {}, 'Онлайн-запись для вашего бизнеса'),
     h('p', { className: 'muted' }, 'Зарегистрируйтесь, отметьте рабочее время и отправьте клиентам ссылку.'),
-    ...(gate
-      ? [gate]
-      : [
-          box,
-          loginBox(me, ({ isAdmin }) => {
-            location.assign(isAdmin ? '/admin' : '/my');
-          }),
-        ]),
+    ...(gate ? [gate] : forms),
   );
 }
 
@@ -349,7 +349,15 @@ function adminsSection(c, admins, reload) {
 }
 
 export async function admin(me, slug = '') {
-  if (!me.user) return main.replaceChildren(loginBox(me, () => location.reload()));
+  if (!me.user) {
+    return main.replaceChildren(
+      loginBox(
+        me,
+        () => location.reload(),
+        (number) => home(me, number),
+      ),
+    );
+  }
   if (!me.isAdmin) return home(me);
   const data = await api(`/admin?calendar=${slug}`);
   const { calendar: c, calendars, admins } = data;

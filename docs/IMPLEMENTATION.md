@@ -8,6 +8,7 @@
 | R1.2       | `src/booking.js`                               | `e2e/admin.spec.js`                                             |
 | R1.3       | `src/auth.js`, `src/app.js`                    | `e2e/admin.spec.js`, `e2e/api.spec.js`                          |
 | R1.4       | `src/auth.js`, `src/booking.js`                | `e2e/admin.spec.js`, `e2e/client.spec.js`                       |
+| R1.5       | `public/dom.js`                                | `e2e/admin.spec.js`                                             |
 | R2.1       | `src/booking.js`, `public/admin.js`            | `e2e/admin.spec.js`, `e2e/api.spec.js`                          |
 | R2.2       | `src/booking.js`, `public/admin.js`            | `e2e/admin.spec.js`, `e2e/api.spec.js`                          |
 | R2.3       | `src/booking.js`                               | `e2e/client.spec.js`, `e2e/api.spec.js`                         |
@@ -40,12 +41,14 @@
 | G3         | `src/google.js`                                | `e2e/google.spec.js`                                            |
 | G4         | `src/google.js`                                | `e2e/google.spec.js`                                            |
 | G5         | `src/google.js`, `worker/index.js`             | `e2e/google.spec.js`                                            |
+| G6         | `src/google.js`, `public/admin.js`             | `e2e/google.spec.js`                                            |
 | N1         | `public/admin.js`, `public/client.js`          | `e2e/quality.spec.js`                                           |
 | N2         | `public/style.css`                             | `e2e/quality.spec.js`                                           |
 | N3         | `src/app.js`, `src/auth.js`, `public/dom.js`   | `e2e/api.spec.js`, `e2e/quality.spec.js`                        |
 | N4         | `src/webhook.js`, `src/db.js`, `public/dom.js` | `e2e/webhook.spec.js`, `e2e/api.spec.js`, `e2e/quality.spec.js` |
 | N5         | `public/dom.js`                                | `e2e/quality.spec.js`                                           |
 | N6         | `public/style.css`, `public/index.html`        | `e2e/quality.spec.js`                                           |
+| N7         | `public/nav.js`, `public/style.css`            | `e2e/quality.spec.js`                                           |
 | C1         | `worker/index.js`, `wrangler.jsonc`            | `e2e/worker.spec.js`                                            |
 | C2         | `Dockerfile`, `compose.yaml`                   | CI: `scripts/container-check.sh`                                |
 | Q1         | `eslint.config.js`, `.githooks/pre-commit`     | CI: `npm run lint`                                              |

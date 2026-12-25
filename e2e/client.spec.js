@@ -8,6 +8,7 @@ import {
   expect,
   fillPerson,
   loginUi,
+  logoutUi,
   makeCalendar,
   person,
   pickSlot,
@@ -152,7 +153,7 @@ test('[R4.2][R4.3] отмена: запись уходит в историю, м
   await expect(page.getByText('Предстоящих записей нет.')).toBeVisible();
   await expect(box(page, 'Прошедшие и отменённые')).toContainText('отменена');
   expect(await c.free()).toBe(1);
-  await page.getByRole('button', { name: 'Выйти' }).click();
+  await logoutUi(page);
   await expect(box(page, 'Создать календарь')).toBeVisible();
   await bookUi(page, c.slug, person(), '12:00');
   await expect(page.getByRole('heading', { name: 'Вы записаны' })).toBeVisible();
@@ -172,7 +173,7 @@ test('[R1.4] клиент может стать администратором �
   const c = await makeCalendar(app.url);
   const p = person('Иван', 'Смирнов');
   await bookUi(page, c.slug, p, '12:00');
-  await page.getByRole('link', { name: 'Создать календарь' }).click();
+  await page.getByRole('link', { name: 'Для бизнеса' }).click();
   await expect(page.getByLabel('Фамилия')).toHaveValue('Смирнов');
   await page.getByRole('button', { name: 'Продолжить' }).click();
   await confirmCode(page);

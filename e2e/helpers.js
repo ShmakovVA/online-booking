@@ -258,3 +258,9 @@ export async function bookUi(page, slug, p, time) {
 }
 
 export { expect } from '@playwright/test';
+
+export async function logoutUi(page) {
+  await page.getByRole('button', { name: 'Профиль' }).click();
+  await page.getByRole('button', { name: 'Выйти' }).click();
+  await expect(page).toHaveURL(/\/$/);
+}

@@ -1,3 +1,4 @@
+import { home } from './admin.js';
 import {
   api,
   chips,
@@ -104,7 +105,11 @@ export async function my(me) {
   if (!me.user) {
     return main.replaceChildren(
       h('h1', {}, 'Мои записи'),
-      loginBox(me, () => location.reload()),
+      loginBox(
+        me,
+        () => location.reload(),
+        (number) => home(me, number),
+      ),
     );
   }
   const { bookings } = await api('/my/bookings');

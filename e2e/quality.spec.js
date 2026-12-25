@@ -7,6 +7,7 @@ import {
   expect,
   fillPerson,
   loginUi,
+  logoutUi,
   makeCalendar,
   person,
   pickSlot,
@@ -50,7 +51,7 @@ test('[N2][N5] страницы без горизонтальной прокру
   await loginUi(page, p.phone);
   await expect(page.locator('.row')).toHaveCount(1);
   await check('мои записи');
-  await page.getByRole('button', { name: 'Выйти' }).click();
+  await logoutUi(page);
   await expect(box(page, 'Создать календарь')).toBeVisible();
   await loginUi(page, c.owner.phone, '/admin');
   await expect(box(page, 'Предстоящие записи').locator('.row')).toHaveCount(1);
@@ -124,7 +125,7 @@ test('[N2] экран 320 точек: без прокрутки вбок, кно
     const { width, small } = await page.evaluate(() => ({
       width: document.documentElement.scrollWidth,
       small: [...document.querySelectorAll('button, header a, a.button, select, input')]
-        .filter((el) => el.getBoundingClientRect().height < 44)
+        .filter((el) => el.checkVisibility() && el.getBoundingClientRect().height < 44)
         .map((el) => el.outerHTML.slice(0, 80)),
     }));
     expect(width, where).toBeLessThanOrEqual(320);
@@ -162,4 +163,30 @@ test('[N6] анимация спокойная и отключается сис�
   }
   await page.emulateMedia({ reducedMotion: 'reduce' });
   expect(await running()).toEqual([]);
+});
+
+test('[N7] шапка в одну строку при 320 точках, выход в меню профиля', async ({ page, app }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  const c = await makeCalendar(app.url);
+  const client = person('Константин', 'Константинопольский');
+  await apiClient(app.url).book(c.slug, c.startsAt, client);
+  for (const phone of [client.phone, c.owner.phone]) {
+    await loginUi(page, phone);
+    const profile = page.getByRole('button', { name: 'Профиль' });
+    await expect(profile).toBeVisible();
+    expect((await page.locator('header').boundingBox()).height).toBeLessThanOrEqual(64);
+    const exit = page.getByRole('button', { name: 'Выйти' });
+    await expect(exit).toBeHidden();
+    await profile.click();
+    await expect(exit).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press('Escape');
+    await expect(exit).toBeHidden();
+    await logoutUi(page);
+  }
+});
+
+test('[N6] небо закрывает экран с запасом под нижний край телефона', async ({ page }) => {
+  await page.goto('/');
+  const extra = await page.locator('.sky').evaluate((el) => el.getBoundingClientRect().bottom - innerHeight);
+  expect(extra).toBeGreaterThanOrEqual(100);
 });

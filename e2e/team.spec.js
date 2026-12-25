@@ -1,4 +1,4 @@
-import { apiClient, box, expect, HOUR, loginUi, makeCalendar, person, test } from './helpers.js';
+import { apiClient, box, expect, HOUR, loginUi, logoutUi, makeCalendar, person, test } from './helpers.js';
 
 const count = (results, status) => results.filter((r) => r.status === status).length;
 
@@ -149,7 +149,7 @@ test('[M1][M5] владелец добавляет администратора,
   await admins.getByLabel('Телефон').fill(helper.phone);
   await admins.getByRole('button', { name: 'Добавить администратора' }).click();
   await expect(admins.locator('.row')).toHaveCount(2);
-  await page.getByRole('button', { name: 'Выйти' }).click();
+  await logoutUi(page);
   await expect(box(page, 'Создать календарь')).toBeVisible();
 
   await loginUi(page, helper.phone, '/admin');

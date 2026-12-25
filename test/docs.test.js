@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -79,4 +80,19 @@ test('[R6.1][R7.1][R7.3][R7.4] нет зависимостей для работ
   const readme = read('README.md');
   for (const text of ['npm start', '0000', 'Claude', 'затраченное время']) assert.ok(readme.includes(text), text);
   for (const [, script] of readme.matchAll(/`npm run ([\w:]+)`/g)) assert.ok(pkg.scripts[script], script);
+});
+
+test('[N3] в репозитории только вымышленные номера и почта', () => {
+  const files = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard'], { encoding: 'utf8' })
+    .split('\n')
+    .filter((f) => /\.(?:js|mjs|md|html|css|sh|ya?ml|jsonc?)$/.test(f) && f !== 'package-lock.json' && existsSync(f));
+  assert.ok(files.length > 50);
+  // Допустимы номера +7 900 и +7 600 с любыми цифрами, а также +7 900 в иных написаниях; почта только example.com.
+  const phone = /(?<![\w.])(?:\+7|8)[ (-]*(\d{3})[ )-]*\d{3}[ -]*\d{2}[ -]*\d{2}(?!\d)/g;
+  const mail = /[\w.-]+@([\w-]+\.(?:com|ru|me|net|org|io))\b/g;
+  for (const file of files) {
+    const text = read(file);
+    for (const [found, code] of text.matchAll(phone)) assert.ok(['900', '600'].includes(code), `${file}: ${found}`);
+    for (const [found, domain] of text.matchAll(mail)) assert.equal(domain, 'example.com', `${file}: ${found}`);
+  }
 });

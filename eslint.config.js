@@ -83,11 +83,15 @@ export default [
   // Регулярные выражения здесь читают только файлы этого репозитория.
   {
     files: ['test/docs.test.js'],
-    rules: { 'sonarjs/super-linear-regex': 'off', 'security/detect-unsafe-regex': 'off' },
+    rules: {
+      'sonarjs/super-linear-regex': 'off',
+      'security/detect-unsafe-regex': 'off',
+      'sonarjs/no-os-command-from-path': 'off',
+    },
   },
   {
     files: ['e2e/**'],
-    languageOptions: { globals: { document: 'readonly', innerWidth: 'readonly' } },
+    languageOptions: { globals: { document: 'readonly', innerWidth: 'readonly', innerHeight: 'readonly' } },
     rules: {
       'no-empty-pattern': 'off', // так Playwright требует объявлять фикстуры без зависимостей
       ...off('playwright', ['no-conditional-in-test', 'no-conditional-expect', 'no-skipped-test']),

@@ -39,7 +39,7 @@ body {
  */
 .sky {
   position: fixed;
-  inset: 0;
+  inset: 0 0 -160px;
   z-index: -1;
   overflow: hidden;
   background: var(--void) url('/stars.svg') 40px 62px;
@@ -49,7 +49,7 @@ body {
 /* Свечение края нарисовано градиентом: размытая тень такого размера стоит в разы дороже. */
 .planet {
   position: absolute;
-  top: 76%;
+  top: 76vh;
   left: 50%;
   width: max(1600px, 160vw);
   aspect-ratio: 1;
@@ -394,6 +394,54 @@ button:disabled {
   font-size: 14px;
 }
 
+button.avatar {
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border-color: var(--edge);
+  border-radius: 50%;
+  color: var(--star);
+  background: var(--hull);
+}
+
+button.avatar:hover {
+  background: #1b2740;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 18px;
+}
+
+.actions > * {
+  flex: 1 1 220px;
+}
+
+.menu {
+  inset: 64px max(16px, env(safe-area-inset-right)) auto auto;
+  width: 260px;
+  margin: 0;
+  padding: 16px;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  color: var(--star);
+  background: var(--hull);
+}
+
+.exit {
+  width: 100%;
+  margin-top: 14px;
+}
+
+.phone {
+  margin: 0 0 6px;
+  font-size: 26px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
 .error {
   margin: 10px 0 0;
   color: var(--alarm);
@@ -447,5 +495,13 @@ button:disabled {
   form > button,
   section > a.button {
     width: 100%;
+  }
+}
+
+@media (width <= 360px) {
+  header {
+    gap: 0 12px;
+    padding-inline: 12px;
+    font-size: 14px;
   }
 }

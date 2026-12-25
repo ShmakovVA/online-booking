@@ -6,6 +6,7 @@ import {
   expect,
   fillPerson,
   loginUi,
+  logoutUi,
   makeCalendar,
   person,
   registerUi,
@@ -58,27 +59,51 @@ test('[R1.3] неверный код отклоняется, затем верн
   await expect(page).toHaveURL(/\/admin$/);
 });
 
-test('[R1.3] «Изменить данные» возвращает заполненную форму', async ({ page }) => {
+test('[R1.3] «Изменить номер или имя» возвращает заполненную форму', async ({ page }) => {
   await page.goto('/');
   await fillPerson(box(page, 'Создать календарь'), person('Мария', 'Сидорова'));
   await page.getByRole('button', { name: 'Продолжить' }).click();
-  await page.getByRole('button', { name: 'Изменить данные' }).click();
+  await page.getByRole('button', { name: 'Изменить номер или имя' }).click();
   await expect(page.getByLabel('Фамилия')).toHaveValue('Сидорова');
 });
 
 test('[R1.3] выход и вход по телефону в другом написании', async ({ page }) => {
   const p = person();
   await registerUi(page, p, 'Мой бизнес');
-  await page.getByRole('button', { name: 'Выйти' }).click();
+  await logoutUi(page);
   await expect(box(page, 'Создать календарь')).toBeVisible();
   await loginUi(page, p.phone.replace('+7', '8 '), '/admin');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Мой бизнес');
 });
 
-test('[R1.3] вход с незарегистрированным номером', async ({ page }) => {
-  await loginUi(page, person().phone);
-  await expect(page.getByRole('alert')).toHaveText('Этот номер ещё не зарегистрирован');
+test('[R1.3][R1.5] незнакомый номер при входе: показан крупно, его можно исправить', async ({ page, app }) => {
+  const c = await makeCalendar(app.url);
+  const typo = c.owner.phone.replace('+7900', '+7600');
+  await loginUi(page, typo);
+  await expect(page.getByRole('heading', { name: 'Номер не найден' })).toBeVisible();
+  await expect(page.locator('.phone')).toHaveText(typo.replace(/(\+7)(\d{3})(\d{3})(\d\d)(\d\d)/, '$1 $2 $3-$4-$5'));
+  await page.getByRole('button', { name: 'Исправить номер' }).click();
+  await expect(page.getByLabel('Телефон')).toHaveValue(typo);
+  await page.getByLabel('Телефон').fill(c.owner.phone);
+  await page.getByRole('button', { name: 'Получить код' }).click();
+  await confirmCode(page);
+  await expect(page.getByRole('button', { name: 'Профиль' })).toBeVisible();
 });
+
+for (const path of ['/', '/my', '/admin']) {
+  test(`[R1.5] незнакомый номер можно сразу зарегистрировать: вход с ${path}`, async ({ page }) => {
+    const p = person('Ольга', 'Петрова');
+    await loginUi(page, p.phone, path);
+    await page.getByRole('button', { name: 'Зарегистрировать этот номер' }).click();
+    const form = box(page, 'Создать календарь');
+    await expect(form.getByLabel('Телефон')).toHaveValue(p.phone);
+    await form.getByLabel('Имя', { exact: true }).fill(p.firstName);
+    await form.getByLabel('Фамилия').fill(p.lastName);
+    await form.getByRole('button', { name: 'Продолжить' }).click();
+    await confirmCode(page);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Ольга Петрова');
+  });
+}
 
 test('[R1.4] повторная регистрация того же номера открывает прежний календарь', async ({ page, app }) => {
   const c = await makeCalendar(app.url, {}, 'Исходное название');

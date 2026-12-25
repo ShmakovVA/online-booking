@@ -42,6 +42,7 @@ test('[G1] вход через Google в браузере, затем регис
     scope: 'openid email',
     redirect_uri: `${secured.url}/auth/google/callback`,
   });
+  await page.getByRole('button', { name: 'Профиль' }).click();
   await expect(page.getByText('anna@example.com')).toBeVisible();
   await page.getByRole('button', { name: 'Выйти' }).click();
   await expect(page.getByRole('link', { name: 'Войти через Google' })).toBeVisible();
@@ -133,4 +134,28 @@ test('[G5] без идентификатора клиента вход закр�
     await server.stop();
     dir.remove();
   }
+});
+
+test('[G6] повторный вход: форма входа первая, номер подставлен', async ({ page, secured, browserName }) => {
+  test.skip(browserName === 'webkit', 'WebKit не принимает Secure-cookie на http://localhost');
+  const c = await securedCalendar(secured);
+  await page.goto(secured.url);
+  await page.getByRole('link', { name: 'Войти через Google' }).click();
+  await page.getByRole('button', { name: /Продолжить/ }).click();
+  await expect(page.locator('section h2')).toHaveText(['Вход', 'Создать календарь']);
+  await expect(box(page, 'Вход').getByLabel('Телефон')).toHaveValue(c.owner.phone);
+  await page.getByRole('button', { name: 'Получить код' }).click();
+  await page.getByLabel('Код', { exact: true }).fill('0000');
+  await page.getByRole('button', { name: 'Подтвердить' }).click();
+  await expect(page).toHaveURL(/\/admin$/);
+});
+
+test('[G6] подсказка с номером не видна другому аккаунту Google', async ({ secured }) => {
+  const c = await securedCalendar(secured);
+  expect((await c.admin.get('/api/me')).data.google.phone).toBe(c.owner.phone);
+  expect((await apiClient(secured.url).get('/api/me')).data.google.phone).toBeNull();
+  secured.google.account = { sub: 'g-other', email: 'other@example.com' };
+  const other = apiClient(secured.url);
+  await secured.google.signIn(other);
+  expect((await other.get('/api/me')).data.google.phone).toBeNull();
 });

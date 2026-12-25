@@ -86,11 +86,17 @@ export function form(fields, buttonText, onSubmit) {
 /**
 Шаг подтверждения телефона: заменяет содержимое box формой с кодом.
 */
+/**
+Группы цифр помогают заметить опечатку: +7 900 123-45-67.
+*/
+export const formatPhone = (phone) => phone.replace(/^(\+7)(\d{3})(\d{3})(\d{2})(\d{2})$/, '$1 $2 $3-$4-$5');
+
 export async function confirmPhone(box, data, onCode, back) {
   const { phone } = await post('/auth/code', { phone: data.phone });
   box.replaceChildren(
     h('h2', {}, 'Подтвердите телефон'),
-    h('p', { className: 'muted' }, `Номер ${phone}. Тестовый код: 0000`),
+    h('p', { className: 'phone' }, formatPhone(phone)),
+    h('p', { className: 'muted' }, 'Проверьте номер: по нему вы будете входить. Тестовый код: 0000'),
     form(
       [
         field('Код', {
@@ -104,7 +110,7 @@ export async function confirmPhone(box, data, onCode, back) {
       'Подтвердить',
       ({ code }) => onCode({ ...data, code }),
     ),
-    h('button', { type: 'button', className: 'link', onclick: back }, 'Изменить данные'),
+    h('button', { type: 'button', className: 'link', onclick: back }, 'Изменить номер или имя'),
   );
   box.querySelector('input').focus();
 }
@@ -140,23 +146,46 @@ export function googleGate(me) {
       );
 }
 
-export function loginBox(me, done) {
+/**
+register(phone) открывает регистрацию, если номер при входе оказался незнакомым.
+*/
+export function loginBox(me, done, register) {
   const gate = googleGate(me);
   if (gate) return gate;
   const box = h('section');
-  const start = (data) =>
+  const unknown = (data) => {
     box.replaceChildren(
-      h('h2', {}, 'Вход'),
-      form([phoneField(data)], 'Получить код', (d) =>
-        confirmPhone(
-          box,
-          d,
-          async (x) => done(await post('/auth/login', x)),
-          () => start(d),
+      h('h2', {}, 'Номер не найден'),
+      h('p', { className: 'phone' }, formatPhone(data.phone)),
+      h('p', { className: 'muted' }, 'С этим номером ещё не регистрировались. Проверьте, нет ли в нём опечатки.'),
+      h(
+        'div',
+        { className: 'actions' },
+        h('button', { type: 'button', onclick: () => start(data) }, 'Исправить номер'),
+        h(
+          'button',
+          { type: 'button', className: 'plain', onclick: () => register(data.phone) },
+          'Зарегистрировать этот номер',
         ),
       ),
     );
-  start();
+    box.querySelector('button').focus();
+  };
+  const login = async (data) => {
+    try {
+      done(await post('/auth/login', data));
+    } catch (error) {
+      if (error.status !== 404) throw error;
+      const { phone } = await post('/auth/code', { phone: data.phone });
+      unknown({ phone });
+    }
+  };
+  const start = (data) =>
+    box.replaceChildren(
+      h('h2', {}, 'Вход'),
+      form([phoneField(data)], 'Получить код', (d) => confirmPhone(box, d, login, () => start(d))),
+    );
+  start({ phone: me.google.phone });
   return box;
 }
 

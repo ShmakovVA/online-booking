@@ -110,7 +110,7 @@ export function createApp(db, { webhookSecret, secureCookie = false, onMockWebho
       ({ user, googleUser }) => ({
         user: publicUser(user),
         isAdmin: Boolean(user && isAdmin(user)),
-        google: { required: google.required, email: googleUser?.email ?? null },
+        google: { required: google.required, email: googleUser?.email ?? null, phone: google.lastPhone(googleUser) },
       }),
     ],
 
