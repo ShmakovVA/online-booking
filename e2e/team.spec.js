@@ -239,7 +239,15 @@ test('[M7] второй бизнес того же владельца: созд�
   const c = await makeCalendar(app.url, {}, 'Первый салон');
   await apiClient(app.url).book(c.slug, c.startsAt);
   await loginUi(page, c.owner.phone, '/admin');
-  await page.getByRole('button', { name: 'Новый бизнес' }).click();
+  const picker = page.getByLabel('Выбор календаря');
+  const name = page.getByLabel('Название нового бизнеса');
+  await expect(picker.locator('option')).toHaveText(['Первый салон', '＋ Новый бизнес']);
+  await picker.selectOption({ label: '＋ Новый бизнес' });
+  await expect(name).toBeFocused();
+  await expect(picker).toHaveValue(c.slug); // список не остаётся на пункте создания
+  await page.getByRole('button', { name: 'Отмена' }).click();
+  await expect(name).toBeHidden();
+  await picker.selectOption({ label: '＋ Новый бизнес' });
   await page.getByLabel('Название нового бизнеса').fill('Второй салон');
   await page.getByRole('button', { name: 'Создать календарь' }).click();
   const title = page.getByRole('heading', { level: 1 });

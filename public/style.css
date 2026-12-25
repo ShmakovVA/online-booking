@@ -495,17 +495,21 @@ button.avatar:hover {
   background: #1b2740;
 }
 
-.businesses {
-  display: flex;
-  gap: 12px;
-  align-items: center;
+.business {
   margin: 0 0 20px;
+  padding: 12px 16px;
+  font-size: 22px;
+  font-weight: 650;
 }
 
-.businesses select {
-  flex: 1;
-  min-width: 0;
+.unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
   margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .small {

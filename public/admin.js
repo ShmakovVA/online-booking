@@ -375,20 +375,25 @@ function headingSection(me, calendars, current) {
       toast(`Календарь «${businessName}» создан. Осталось сохранить расписание`);
     }),
   );
-  const add = h('button', { type: 'button', className: 'plain small' }, 'Новый бизнес');
-  add.setAttribute('aria-expanded', 'false');
-  add.addEventListener('click', () => {
-    creation.hidden = !creation.hidden;
-    add.setAttribute('aria-expanded', String(!creation.hidden));
-    if (!creation.hidden) nameField.querySelector('input').focus();
-  });
-  const picker = h(
+  const select = h(
     'select',
-    { ariaLabel: 'Выбор календаря', onchange: (e) => openCalendar(me, e.target.value) },
+    { className: 'business', ariaLabel: 'Выбор календаря' },
     calendars.map((x) => h('option', { value: x.slug, selected: x.slug === current.slug }, x.title)),
+    h('option', { value: '' }, '＋ Новый бизнес'),
   );
-  const title = h('h1', {}, current.title);
-  return [title, h('div', { className: 'businesses' }, calendars.length > 1 && picker, add), creation];
+  select.addEventListener('change', () => {
+    if (select.value) return openCalendar(me, select.value);
+    select.value = current.slug; // «Новый бизнес» не календарь: в списке остаётся открытый
+    creation.hidden = false;
+    nameField.querySelector('input').focus();
+  });
+  const cancel = () => {
+    creation.hidden = true;
+    select.focus();
+  };
+  creation.append(h('button', { type: 'button', className: 'link', onclick: cancel }, 'Отмена'));
+  // Название видно в самом списке, поэтому заголовок остаётся только для программ экранного доступа.
+  return [h('h1', { className: 'unseen' }, current.title), select, creation];
 }
 
 /**
