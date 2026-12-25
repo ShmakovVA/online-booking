@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -203,13 +203,32 @@ test('два процесса на одной БД: 40 одновременны�
 
 test('[N4] база прежней версии обновляется без потери данных, незнакомая отклоняется', () => {
   const old = openDatabase(':memory:');
+  // Возвращаем базу к виду версии 3, которая работала на живом сайте.
+  old.exec('DROP TABLE webhook_events; DROP TABLE bookings; DROP TABLE calendar_admins; DROP TABLE calendars');
   old.exec("ALTER TABLE google_sessions DROP COLUMN picture; UPDATE meta SET value = '3'");
-  old.exec("INSERT INTO google_sessions VALUES ('hash', 'sub', 'anna@example.com', 1)");
+  old.exec(readFileSync('test/fixtures/schema-v3.sql', 'utf8'));
+  const tables = ['users', 'calendars', 'calendar_admins', 'bookings', 'webhook_events'];
+  const dump = () =>
+    tables.map((t) =>
+      old
+        .prepare(`SELECT * FROM ${t}`)
+        .all()
+        .map((row) => ({ ...row })),
+    );
+  const original = dump();
+  assert.ok(original.every((rows) => rows.length > 0));
   migrate(old);
   migrate(old); // повторный запуск безопасен
-  const row = { token_hash: 'hash', sub: 'sub', email: 'anna@example.com', expires_at: 1, picture: null };
-  assert.deepEqual({ ...old.prepare('SELECT * FROM google_sessions').get() }, row);
-  assert.equal(old.prepare("SELECT value FROM meta WHERE key = 'schema'").get().value, '4');
+  assert.deepEqual(dump(), original);
+  assert.deepEqual(old.prepare('PRAGMA foreign_key_check').all(), []);
+  assert.equal(old.prepare("SELECT value FROM meta WHERE key = 'schema'").get().value, '5');
+
+  const add = (sql) => () => old.exec(sql);
+  add("INSERT INTO calendars (owner_id, slug, timezone) VALUES (1, 'second', 'UTC')")(); // теперь можно
+  assert.throws(add("INSERT INTO calendar_admins VALUES (99, 1, 'A', 'B')"), /FOREIGN KEY/);
+  const booking = 'INSERT INTO bookings (calendar_id, client_id, first_name, last_name, starts_at, seat, created_at)';
+  assert.throws(add(`${booking} VALUES (1, 2, 'A', 'B', 1000, 1, 1)`), /UNIQUE/); // защита мест на месте
+
   old.exec("UPDATE meta SET value = '99'");
   assert.throws(() => migrate(old), /другой версией/);
   old.close();

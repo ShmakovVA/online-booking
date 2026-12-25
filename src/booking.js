@@ -37,14 +37,16 @@ export function calendarBySlug(db, slug) {
 
 export const calendarTitle = (c) => c.business_name || `${c.first_name} ${c.last_name}`;
 
-/**
-Создаёт календарь владельца; повторный вызов ничего не меняет.
-*/
-export function ensureCalendar(db, owner, businessName, timezone) {
-  if (ownCalendar(db, owner.id)) return;
+const MAX_CALENDARS = 20;
+
+export function createCalendar(db, owner, businessName, timezone) {
+  const { n } = db.prepare('SELECT COUNT(*) AS n FROM calendars WHERE owner_id = ?').get(owner.id);
+  if (n >= MAX_CALENDARS) {
+    throw new HttpError(409, `У одного владельца может быть не больше ${MAX_CALENDARS} календарей`);
+  }
   const name = typeof businessName === 'string' ? businessName.trim().slice(0, 100) : '';
-  const { id } = db
-    .prepare('INSERT INTO calendars (owner_id, slug, business_name, timezone) VALUES (?,?,?,?) RETURNING id')
+  const { id, slug } = db
+    .prepare('INSERT INTO calendars (owner_id, slug, business_name, timezone) VALUES (?,?,?,?) RETURNING id, slug')
     .get(
       owner.id,
       randomBytes(6).toString('base64url'),
@@ -52,6 +54,14 @@ export function ensureCalendar(db, owner, businessName, timezone) {
       isTimezone(timezone) ? timezone : 'Europe/Moscow',
     );
   addAdmin(db, id, owner, owner.first_name, owner.last_name);
+  return slug;
+}
+
+/**
+Первый календарь при регистрации; повторный вызов ничего не меняет.
+*/
+export function ensureCalendar(db, owner, businessName, timezone) {
+  if (!ownCalendar(db, owner.id)) createCalendar(db, owner, businessName, timezone);
 }
 
 export function addAdmin(db, calendarId, user, firstName, lastName) {

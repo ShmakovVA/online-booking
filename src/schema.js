@@ -32,7 +32,7 @@ CREATE TABLE IF NOT EXISTS google_sessions (
 -- Календарь администратора. Один человек (телефон) может быть и администратором, и клиентом.
 CREATE TABLE IF NOT EXISTS calendars (
   id INTEGER PRIMARY KEY,
-  owner_id INTEGER NOT NULL UNIQUE REFERENCES users(id),
+  owner_id INTEGER NOT NULL REFERENCES users(id),
   slug TEXT NOT NULL UNIQUE,
   business_name TEXT,
   timezone TEXT NOT NULL,
@@ -68,6 +68,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_seat
   ON bookings(calendar_id, starts_at, seat) WHERE cancelled_at IS NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS uq_client_slot
   ON bookings(calendar_id, starts_at, client_id) WHERE cancelled_at IS NULL;
+CREATE INDEX IF NOT EXISTS ix_owner ON calendars(owner_id);
 CREATE INDEX IF NOT EXISTS ix_client ON bookings(client_id, starts_at);
 -- Transactional outbox: событие пишется в одной транзакции с записью.
 CREATE TABLE IF NOT EXISTS webhook_events (
@@ -82,13 +83,35 @@ CREATE TABLE IF NOT EXISTS webhook_events (
 CREATE INDEX IF NOT EXISTS ix_events_due ON webhook_events(status, next_attempt_at);
 `;
 
-const VERSION = '4';
+const VERSION = '5';
 
 /**
-Как перевести базу предыдущей версии на следующую без потери данных.
+SQLite не умеет снимать UNIQUE со столбца, а удалить таблицу, на которую ссылаются, нельзя.
+Поэтому календари и зависимые от них таблицы пересобираются вместе, со всеми строками.
+@param {Db} db
+*/
+function allowSeveralCalendars(db) {
+  const tables = ['calendars', 'calendar_admins', 'bookings', 'webhook_events']; // от родителей к потомкам
+  for (const table of tables) {
+    const { sql } = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?").get(table);
+    const next = sql
+      .replace(`CREATE TABLE ${table}`, () => `CREATE TABLE ${table}_next`)
+      .replaceAll(/REFERENCES (calendars|bookings)\b/g, 'REFERENCES $1_next')
+      .replace('owner_id INTEGER NOT NULL UNIQUE', 'owner_id INTEGER NOT NULL');
+    db.exec(next);
+    db.exec(`INSERT INTO ${table}_next SELECT * FROM ${table} ORDER BY rowid`);
+  }
+  for (const table of tables.toReversed()) db.exec(`DROP TABLE ${table}`);
+  for (const table of tables) db.exec(`ALTER TABLE ${table}_next RENAME TO ${table}`);
+  // Индексы удалены вместе с таблицами, их заново создаст SCHEMA.
+}
+
+/**
+Как перевести базу предыдущей версии на следующую без потери данных. @type {Record<string, (db: Db) => void>}
 */
 const UPGRADES = {
-  3: 'ALTER TABLE google_sessions ADD COLUMN picture TEXT',
+  3: (db) => db.exec('ALTER TABLE google_sessions ADD COLUMN picture TEXT'),
+  4: allowSeveralCalendars,
 };
 
 /**
@@ -104,7 +127,7 @@ export function migrate(db) {
       while (version !== VERSION) {
         const upgrade = UPGRADES[version];
         if (!upgrade) throw new Error('База создана другой версией прототипа. Удалите её и запустите сервис снова.');
-        db.exec(upgrade);
+        upgrade(db);
         version = String(Number(version) + 1);
         db.prepare("UPDATE meta SET value = ? WHERE key = 'schema'").run(version);
       }

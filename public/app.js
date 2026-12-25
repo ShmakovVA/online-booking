@@ -7,7 +7,7 @@ try {
   const me = await api('/me');
   drawNav(me);
   const path = location.pathname;
-  if (path === '/admin') await admin(me);
+  if (path === '/admin') await admin(me, new URLSearchParams(location.search).get('calendar') ?? '');
   else if (path === '/my') await my(me);
   else if (path.startsWith('/c/')) await calendar(me, path.slice(3));
   else if (me.isAdmin) location.replace('/admin');

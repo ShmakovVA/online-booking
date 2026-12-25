@@ -129,8 +129,15 @@ export async function my(me) {
       ),
       action,
     );
+  const hint = h(
+    'p',
+    { className: 'muted' },
+    'Здесь видно, куда записаны вы сами. ',
+    me.isAdmin && h('a', { href: '/admin' }, 'Записи ваших клиентов в календаре'),
+  );
   main.replaceChildren(
     h('h1', {}, 'Мои записи'),
+    hint,
     h(
       'section',
       {},

@@ -8,6 +8,7 @@ import {
   loginUi,
   logoutUi,
   makeCalendar,
+  openTab,
   person,
   registerUi,
   test,
@@ -141,6 +142,7 @@ test('[R2.1][R2.2][R2.6] дни, часы и ссылка: клиент види
   expect(seen).toEqual(new Set(['Sat 07:00', 'Sat 21:00']));
 
   await page.reload();
+  await openTab(page, 'Расписание');
   await expect(chip(page, 'Рабочие дни', 'Сб')).toHaveAttribute('aria-pressed', 'true');
   await expect(chip(page, 'Рабочие дни', 'Пн')).toHaveAttribute('aria-pressed', 'false');
   await expect(chip(page, 'Время начала', '21:00')).toHaveAttribute('aria-pressed', 'true');
@@ -168,6 +170,7 @@ test('[R2.3][R2.4] поле максимума есть только у груп
   await max.fill('7');
   await save(page);
   await expect(link(page)).toBeVisible();
+  await openTab(page, 'Расписание');
   await expect(max).toHaveValue('7');
   await chip(page, 'Формат', 'Индивидуальный').click();
   await save(page);

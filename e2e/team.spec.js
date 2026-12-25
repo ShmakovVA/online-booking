@@ -1,4 +1,4 @@
-import { apiClient, box, expect, HOUR, loginUi, logoutUi, makeCalendar, person, test } from './helpers.js';
+import { apiClient, box, expect, HOUR, loginUi, logoutUi, makeCalendar, openTab, person, test } from './helpers.js';
 
 const count = (results, status) => results.filter((r) => r.status === status).length;
 
@@ -143,6 +143,7 @@ test('[M1][M5] владелец добавляет администратора,
   const c = await makeCalendar(app.url, {}, 'Общий салон');
   const helper = person('Елена', 'Орлова');
   await loginUi(page, c.owner.phone, '/admin');
+  await openTab(page, 'Команда');
   const admins = box(page, 'Администраторы');
   await admins.getByLabel('Имя', { exact: true }).fill(helper.firstName);
   await admins.getByLabel('Фамилия').fill(helper.lastName);
@@ -199,6 +200,7 @@ test('[M6] запись коллеги появляется на экране б
 test('[M4] устаревшее расписание не затирает правку коллеги', async ({ page, app }) => {
   const c = await team(app.url, 1);
   await loginUi(page, c.owner.phone, '/admin');
+  await openTab(page, 'Расписание');
   await expect(box(page, 'Расписание')).toBeVisible();
   expect((await c.save({ hours: [15] })).status).toBe(200);
   await page.getByRole('button', { name: 'Сохранить' }).click();
@@ -214,4 +216,43 @@ test('[M5] администратор двух календарей перекл
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Мой салон');
   await page.getByLabel('Выбор календаря').selectOption({ label: 'Салон коллеги' });
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Салон коллеги');
+});
+
+test('[M7] второй бизнес того же владельца: создать, настроить, переключиться, обновить страницу', async ({
+  page,
+  app,
+}) => {
+  const c = await makeCalendar(app.url, {}, 'Первый салон');
+  await apiClient(app.url).book(c.slug, c.startsAt);
+  await loginUi(page, c.owner.phone, '/admin');
+  await page.getByRole('button', { name: 'Новый бизнес' }).click();
+  await page.getByLabel('Название нового бизнеса').fill('Второй салон');
+  await page.getByRole('button', { name: 'Создать календарь' }).click();
+  const title = page.getByRole('heading', { level: 1 });
+  await expect(title).toHaveText('Второй салон');
+  await page.getByRole('button', { name: 'Сохранить и получить ссылку' }).click();
+  await expect(page.getByText('Пока никто не записался.')).toBeVisible();
+  const second = await page.getByLabel('Отправьте её клиентам').inputValue();
+  expect(second).not.toContain(c.slug);
+  await page.reload();
+  await expect(title).toHaveText('Второй салон'); // выбор пережил обновление
+  await page.getByLabel('Выбор календаря').selectOption({ label: 'Первый салон' });
+  await expect(title).toHaveText('Первый салон');
+  await expect(box(page, 'Предстоящие записи').locator('.row')).toHaveCount(1);
+  await page.goto('/admin?calendar=chuzhoy');
+  await expect(title).toHaveText('Первый салон'); // чужой календарь в адресе не ломает экран
+});
+
+test('[M7] новый бизнес: права, название и предел', async ({ app }) => {
+  const c = await makeCalendar(app.url);
+  const create = (session, businessName) => session.post('/api/admin/calendars', { businessName });
+  expect((await create(apiClient(app.url), 'Х')).status).toBe(401);
+  const client = apiClient(app.url);
+  await client.book(c.slug, c.startsAt);
+  expect((await create(client, 'Х')).status).toBe(403);
+  for (const bad of ['', '  ', 'x'.repeat(61), 5]) expect((await create(c.admin, bad)).status).toBe(400);
+  const results = await Promise.all(Array.from({ length: 25 }, (_, i) => create(c.admin, `Бизнес ${i}`)));
+  expect(count(results, 200)).toBe(19); // вместе с первым ровно 20
+  expect(count(results, 409)).toBe(6);
+  expect((await c.admin.get('/api/admin')).data.calendars).toHaveLength(20);
 });

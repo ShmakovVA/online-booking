@@ -15,6 +15,7 @@ import {
   post,
   when,
 } from './dom.js';
+import { tabbed } from './tabs.js';
 
 const DAYS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 const HOURS = Array.from({ length: 24 }, (_, index) => index);
@@ -67,8 +68,10 @@ export function home(me, phone) {
   );
 }
 
-function scheduleSection(c, reload) {
+function scheduleSection(c, reload, message = '') {
   const section = h('section');
+  const notice = h('p', { className: 'muted' }, message);
+  notice.setAttribute('role', 'status');
   const state = c.configured
     ? {
         days: new Set(c.days),
@@ -93,6 +96,7 @@ function scheduleSection(c, reload) {
   function draw() {
     section.replaceChildren(
       h('h2', {}, 'Расписание'),
+      notice,
       form(
         [
           h('div', { className: 'muted' }, 'Рабочие дни'),
@@ -156,7 +160,8 @@ function scheduleSection(c, reload) {
             hours: [...state.hours],
             version: c.version,
           });
-          await reload();
+          // После первой настройки показываем ссылку для клиентов, дальше остаёмся в расписании.
+          await reload(c.configured ? 'Расписание сохранено' : '');
           scrollTo(0, 0);
         },
       ),
@@ -235,7 +240,7 @@ function bookingRow(b, c, refresh) {
 /**
 Записи и свободные места обновляются сами: рядом могут работать другие администраторы и клиенты.
 */
-function liveSections(c, initial) {
+function liveSections(c, initial, badge) {
   const list = h('div');
   const select = h('select', { name: 'startsAt', required: true });
   const notice = h('p', { className: 'muted' });
@@ -245,6 +250,7 @@ function liveSections(c, initial) {
     const next = JSON.stringify([bookings, slots]);
     if (next === shown) return;
     shown = next;
+    badge.textContent = bookings.length > 0 ? String(bookings.length) : '';
     list.replaceChildren(
       ...(bookings.length > 0
         ? bookings.map((b) => bookingRow(b, c, refresh))
@@ -348,7 +354,45 @@ function adminsSection(c, admins, reload) {
   );
 }
 
-export async function admin(me, slug = '') {
+/**
+Название бизнеса, выбор календаря и создание нового.
+*/
+function headingSection(me, calendars, current) {
+  const nameField = field('Название нового бизнеса', { name: 'businessName', required: true, maxLength: 60 });
+  const creation = h(
+    'section',
+    { hidden: true },
+    h('h2', {}, 'Новый календарь'),
+    form([nameField], 'Создать календарь', async ({ businessName }) => {
+      const { slug } = await post('/admin/calendars', { businessName, timezone: browserTz() });
+      await openCalendar(me, slug);
+    }),
+  );
+  const add = h('button', { type: 'button', className: 'plain small' }, 'Новый бизнес');
+  add.setAttribute('aria-expanded', 'false');
+  add.addEventListener('click', () => {
+    creation.hidden = !creation.hidden;
+    add.setAttribute('aria-expanded', String(!creation.hidden));
+    if (!creation.hidden) nameField.querySelector('input').focus();
+  });
+  const picker = h(
+    'select',
+    { ariaLabel: 'Выбор календаря', onchange: (e) => openCalendar(me, e.target.value) },
+    calendars.map((x) => h('option', { value: x.slug, selected: x.slug === current.slug }, x.title)),
+  );
+  const title = h('h1', {}, current.title);
+  return [title, h('div', { className: 'businesses' }, calendars.length > 1 && picker, add), creation];
+}
+
+/**
+Выбранный календарь хранится в адресе, чтобы пережить обновление страницы.
+*/
+function openCalendar(me, slug) {
+  history.pushState(null, '', `/admin?calendar=${slug}`);
+  return admin(me, slug);
+}
+
+export async function admin(me, slug = '', message = '') {
   if (!me.user) {
     return main.replaceChildren(
       loginBox(
@@ -359,27 +403,26 @@ export async function admin(me, slug = '') {
     );
   }
   if (!me.isAdmin) return home(me);
-  const data = await api(`/admin?calendar=${slug}`);
+  let data;
+  try {
+    data = await api(`/admin?calendar=${slug}`);
+  } catch (error) {
+    if (!slug || error.status !== 403) throw error;
+    return openCalendar(me, ''); // ссылка на календарь, к которому доступа больше нет
+  }
   const { calendar: c, calendars, admins } = data;
-  const reload = () => admin(me, c.slug);
-  main.replaceChildren(
-    h('h1', {}, c.title),
-    calendars.length > 1
-      ? h(
-          'label',
-          {},
-          'Календарь',
-          h(
-            'select',
-            { ariaLabel: 'Выбор календаря', onchange: (e) => admin(me, e.target.value) },
-            calendars.map((x) => h('option', { value: x.slug, selected: x.slug === c.slug }, x.title)),
-          ),
-        )
-      : '',
-    ...(c.configured
-      ? [shareSection(c), ...liveSections(c, data)]
-      : [h('p', { className: 'muted' }, 'Проверьте расписание. После сохранения появится ссылка для клиентов.')]),
-    scheduleSection(c, reload),
-    adminsSection(c, admins, reload),
-  );
+  const reload = (text) => admin(me, c.slug, text);
+  const heading = headingSection(me, calendars, c);
+  const schedule = scheduleSection(c, reload, message);
+  if (!c.configured) {
+    const hint = h('p', { className: 'muted' }, 'Проверьте расписание. После сохранения появится ссылка для клиентов.');
+    return main.replaceChildren(...heading, hint, schedule);
+  }
+  const badge = h('span', { className: 'badge' });
+  const [switcher, panels] = tabbed('Разделы календаря', [
+    { id: 'bookings', title: 'Записи', badge, content: [shareSection(c), ...liveSections(c, data, badge)] },
+    { id: 'schedule', title: 'Расписание', content: [schedule] },
+    { id: 'team', title: 'Команда', content: [adminsSection(c, admins, reload)] },
+  ]);
+  main.replaceChildren(switcher, ...heading, ...panels);
 }

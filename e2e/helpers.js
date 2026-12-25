@@ -264,3 +264,12 @@ export async function logoutUi(page) {
   await page.getByRole('button', { name: 'Выйти' }).click();
   await expect(page).toHaveURL(/\/$/);
 }
+
+/**
+Переключает раздел на экране администратора.
+*/
+export async function openTab(page, name) {
+  const link = page.getByRole('navigation', { name: 'Разделы календаря' }).getByRole('link', { name });
+  await link.click();
+  await expect(link).toHaveAttribute('aria-current', 'page');
+}

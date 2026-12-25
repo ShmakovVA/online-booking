@@ -36,6 +36,7 @@
 | M4         | `src/booking.js`                                                | `e2e/team.spec.js`                                              |
 | M5         | `src/app.js`, `src/booking.js`                                  | `e2e/team.spec.js`                                              |
 | M6         | `public/admin.js`                                               | `e2e/team.spec.js`                                              |
+| M7         | `src/booking.js`, `src/schema.js`, `public/admin.js`            | `e2e/team.spec.js`                                              |
 | G1         | `src/google.js`, `public/dom.js`                                | `e2e/google.spec.js`                                            |
 | G2         | `src/google.js`                                                 | `e2e/google.spec.js`                                            |
 | G3         | `src/google.js`                                                 | `e2e/google.spec.js`                                            |
@@ -50,6 +51,7 @@
 | N5         | `public/dom.js`                                                 | `e2e/quality.spec.js`                                           |
 | N6         | `public/style.css`, `public/index.html`                         | `e2e/quality.spec.js`                                           |
 | N7         | `public/nav.js`, `public/style.css`                             | `e2e/quality.spec.js`                                           |
+| N8         | `public/tabs.js`, `public/admin.js`                             | `e2e/quality.spec.js`                                           |
 | C1         | `worker/index.js`, `wrangler.jsonc`                             | `e2e/worker.spec.js`                                            |
 | C2         | `Dockerfile`, `compose.yaml`                                    | CI: `scripts/container-check.sh`                                |
 | Q1         | `eslint.config.js`, `.githooks/pre-commit`                      | CI: `npm run lint`                                              |

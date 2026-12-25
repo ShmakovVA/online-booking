@@ -182,3 +182,13 @@ test('[R1.4] клиент может стать администратором �
   await page.getByRole('link', { name: 'Мои записи' }).click();
   await expect(box(page, 'Предстоящие').locator('.row')).toHaveCount(1);
 });
+
+test('[R4.1] администратору объяснено, что его клиенты в календаре, а не в «Моих записях»', async ({ page, app }) => {
+  const c = await makeCalendar(app.url);
+  await c.admin.post('/api/admin/bookings', { ...person('Иван', 'Смирнов'), startsAt: c.startsAt });
+  await loginUi(page, c.owner.phone, '/my');
+  await expect(page.getByText('Предстоящих записей нет.')).toBeVisible();
+  await expect(page.getByText('куда записаны вы сами')).toBeVisible();
+  await page.getByRole('link', { name: 'Записи ваших клиентов в календаре' }).click();
+  await expect(box(page, 'Предстоящие записи')).toContainText('Иван Смирнов');
+});

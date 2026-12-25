@@ -145,6 +145,10 @@ body {
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  .tabs::before {
+    transition: transform 0.25s ease-out;
+  }
+
   .star {
     animation: twinkle 9s ease-in-out infinite;
   }
@@ -225,6 +229,65 @@ main {
   min-height: 80vh;
   margin: 0 auto;
   padding: 32px 16px calc(80px + env(safe-area-inset-bottom));
+}
+
+/* Переключатель разделов сразу под шапкой; при прокрутке остаётся на виду. */
+.tabs {
+  position: sticky;
+  top: calc(8px + env(safe-area-inset-top));
+  z-index: 1;
+  display: grid;
+  grid-template-columns: repeat(var(--count), 1fr);
+  margin: -12px 0 24px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel);
+}
+
+.tabs::before {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 4px;
+  width: calc((100% - 8px) / var(--count));
+  border-radius: 10px;
+  background: var(--ice);
+  transform: translateX(calc(100% * var(--current)));
+  content: '';
+}
+
+.tabs a {
+  position: relative;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  border-radius: 10px;
+  color: var(--dust);
+  font-size: 15px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.tabs a[aria-current] {
+  color: #06131d;
+}
+
+.badge {
+  min-width: 22px;
+  padding: 0 6px;
+  border-radius: 11px;
+  color: var(--star);
+  background: #2a3650;
+  font-size: 13px;
+  line-height: 22px;
+  text-align: center;
+}
+
+.badge:empty {
+  display: none;
 }
 
 h1 {
@@ -418,6 +481,27 @@ button.avatar:hover {
   background: #1b2740;
 }
 
+.businesses {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  margin: 0 0 20px;
+}
+
+.businesses select {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+.small {
+  flex: none;
+  min-height: 44px;
+  padding: 8px 16px;
+  font-size: 15px;
+  font-weight: 500;
+}
+
 .actions {
   display: flex;
   flex-wrap: wrap;
@@ -517,6 +601,15 @@ button.avatar:hover {
 
   main {
     padding-top: 20px;
+  }
+
+  .tabs {
+    margin-top: -8px;
+  }
+
+  .tabs a {
+    gap: 4px;
+    font-size: 14px;
   }
 
   section {

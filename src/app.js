@@ -188,6 +188,17 @@ export function createApp(db, { webhookSecret, secureCookie = false, onMockWebho
     ],
 
     [
+      'POST',
+      /^\/api\/admin\/calendars$/,
+      (ctx) => {
+        const { user } = ctx;
+        needCalendar(ctx); // новый бизнес добавляет тот, кто уже ведёт календарь
+        const name = auth.requireName(ctx.body.businessName, 'название бизнеса');
+        return { slug: db.transaction(() => booking.createCalendar(db, user, name, ctx.body.timezone)) };
+      },
+    ],
+
+    [
       'PUT',
       /^\/api\/admin\/schedule$/,
       (context) => {

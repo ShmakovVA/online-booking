@@ -9,6 +9,7 @@ import {
   loginUi,
   logoutUi,
   makeCalendar,
+  openTab,
   person,
   pickSlot,
   registerUi,
@@ -194,4 +195,37 @@ test('[N6] небо закрывает экран с запасом под ни�
   await page.goto('/');
   const extra = await page.locator('.sky').evaluate((el) => el.getBoundingClientRect().bottom - innerHeight);
   expect(extra).toBeGreaterThanOrEqual(100);
+});
+
+test('[N8] экран администратора разделён переключателем, раздел и ввод сохраняются', async ({ page, app }) => {
+  const c = await makeCalendar(app.url);
+  await apiClient(app.url).book(c.slug, c.startsAt);
+  await loginUi(page, c.owner.phone, '/admin');
+  const switcher = page.getByRole('navigation', { name: 'Разделы календаря' });
+  await expect(switcher).toBeVisible();
+  const header = await page.locator('header').boundingBox();
+  const top = await switcher.boundingBox();
+  expect(top.y - header.y - header.height).toBeLessThanOrEqual(24); // сразу под шапкой
+  await expect(switcher.getByRole('link')).toHaveText(['Записи1', 'Расписание', 'Команда']);
+
+  const visible = () => page.locator('main section:visible h2').allTextContents();
+  expect(await visible()).toEqual(['Ссылка для клиентов', 'Предстоящие записи', 'Записать клиента']);
+  await box(page, 'Записать клиента').getByLabel('Фамилия').fill('Черновик');
+  await openTab(page, 'Расписание');
+  expect(await visible()).toEqual(['Расписание']);
+  await openTab(page, 'Команда');
+  expect(await visible()).toEqual(['Администраторы']);
+  await page.reload();
+  await expect(box(page, 'Администраторы')).toBeVisible(); // раздел помнит адрес
+  await openTab(page, 'Записи');
+  await box(page, 'Записать клиента').getByLabel('Фамилия').fill('Черновик');
+  await openTab(page, 'Команда');
+  await page.goBack();
+  await expect(box(page, 'Записать клиента').getByLabel('Фамилия')).toHaveValue('Черновик');
+
+  await openTab(page, 'Расписание');
+  await page.getByRole('button', { name: 'Сохранить' }).click();
+  await expect(box(page, 'Расписание').getByRole('status')).toHaveText('Расписание сохранено');
+  await page.mouse.wheel(0, 600);
+  await expect(switcher).toBeInViewport({ ratio: 1 }); // переключатель не уезжает
 });
