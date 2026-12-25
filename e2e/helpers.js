@@ -188,13 +188,27 @@ export const test = base.extend({
   ],
   baseURL: async ({ app }, use) => use(app.url),
   /** Любая ошибка JavaScript или нарушение CSP в браузере валит тест. */
-  page: async ({ page }, use) => {
+  page: async ({ page }, use, info) => {
     const errors = [];
+    const history = [];
+    const started = Date.now();
+    const note = (text) => history.push(`${String(Date.now() - started).padStart(6)} мс  ${text}`);
     page.on('pageerror', (e) => errors.push(e.message));
     page.on('console', (m) => {
       if (m.type() === 'error' && !m.text().startsWith('Failed to load resource')) errors.push(m.text());
     });
+    page.on('request', (r) => note(`-> ${r.method()} ${r.url()}`));
+    page.on('requestfinished', (r) => note(`<- ${r.method()} ${r.url()}`));
+    page.on('requestfailed', (r) => note(`!! ${r.method()} ${r.url()} ${r.failure()?.errorText}`));
     await use(page);
+    if (info.status !== info.expectedStatus) {
+      // Причина падения видна прямо в журнале CI, без скачивания отчёта.
+      const text = await page
+        .locator('body')
+        .ariaSnapshot({ timeout: 2000 })
+        .catch((error) => error.message);
+      console.log(`Последние события:\n${history.slice(-25).join('\n')}\nНа странице ${page.url()}:\n${text}`);
+    }
     expect(errors).toEqual([]);
   },
 });
