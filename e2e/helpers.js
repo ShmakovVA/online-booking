@@ -21,9 +21,7 @@ export async function freePort() {
   return port;
 }
 
-/**
-Настоящий процесс сервиса, как в `npm start`.
-*/
+/** Настоящий процесс сервиса, как в `npm start`. */
 export async function startServer({ dbPath, webhookUrl, env: environment = {} }) {
   const port = await freePort();
   const childEnvironment = {
@@ -61,9 +59,7 @@ export async function startServer({ dbPath, webhookUrl, env: environment = {} })
   };
 }
 
-/**
-Внешняя система под управлением теста. reply(event) возвращает HTTP-статус или 'hang'.
-*/
+/** Внешняя система под управлением теста. reply(event) возвращает HTTP-статус или 'hang'. */
 export async function startReceiver() {
   const receiver = { got: [], reply: () => 200 };
   const server = createServer(async (request, res) => {
@@ -95,9 +91,7 @@ export const person = (firstName = 'Анна', lastName = 'Иванова') => (
   phone: `+7900${String(++seq).padStart(7, '0')}`,
 });
 
-/**
-HTTP-клиент со своей сессией, без браузера.
-*/
+/** HTTP-клиент со своей сессией, без браузера. */
 export function apiClient(url) {
   const jar = new Map();
   const c = {
@@ -154,9 +148,7 @@ export async function makeCalendar(url, schedule = {}, businessName = 'Студ�
   expect((await admin.post('/api/auth/register', { ...owner, businessName, code: '0000', timezone: TZ })).status).toBe(
     200,
   );
-  /**
-  Сохраняет расписание с актуальной версией, как интерфейс.
-  */
+  /** Сохраняет расписание с актуальной версией, как интерфейс. */
   const save = async (patch) => {
     const { version } = (await admin.get('/api/admin')).data.calendar;
     return admin.put('/api/admin/schedule', { ...SCHEDULE, ...patch, version });
@@ -176,9 +168,7 @@ export async function makeCalendar(url, schedule = {}, businessName = 'Студ�
   };
 }
 
-/**
-app: свой сервер, своя база и своя внешняя система на каждый worker.
-*/
+/** app: свой сервер, своя база и своя внешняя система на каждый worker. */
 export const test = base.extend({
   app: [
     async ({}, use) => {
@@ -197,9 +187,7 @@ export const test = base.extend({
     { scope: 'worker' },
   ],
   baseURL: async ({ app }, use) => use(app.url),
-  /**
-  Любая ошибка JavaScript или нарушение CSP в браузере валит тест.
-  */
+  /** Любая ошибка JavaScript или нарушение CSP в браузере валит тест. */
   page: async ({ page }, use) => {
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
@@ -242,9 +230,7 @@ export async function loginUi(page, phone, path = '/my') {
   await form.getByRole('button', { name: 'Получить код' }).click();
   await confirmCode(page);
 }
-/**
-Открывает календарь и выбирает последнюю дату и указанное время.
-*/
+/** Открывает календарь и выбирает последнюю дату и указанное время. */
 export async function pickSlot(page, slug, time = '12:00') {
   await page.goto(`/c/${slug}`);
   await page.getByRole('group', { name: 'Дата' }).getByRole('button').last().click();
@@ -265,27 +251,21 @@ export async function logoutUi(page) {
   await expect(page).toHaveURL(/\/$/);
 }
 
-/**
-Переключает раздел на экране администратора.
-*/
+/** Переключает раздел на экране администратора. */
 export async function openTab(page, name) {
   const link = page.getByRole('navigation', { name: 'Разделы календаря' }).getByRole('link', { name });
   await link.click();
   await expect(link).toHaveAttribute('aria-current', 'page');
 }
 
-/**
-Ссылка для клиентов на экране администратора.
-*/
+/** Ссылка для клиентов на экране администратора. */
 export const clientLink = (page) => page.locator('.share a');
 
 export async function expectToast(page, text) {
   await expect(page.locator('.toast').filter({ hasText: text })).toBeVisible();
 }
 
-/**
-Пункт меню профиля.
-*/
+/** Пункт меню профиля. */
 export async function openFromProfile(page, name) {
   await page.getByRole('button', { name: 'Профиль' }).click();
   await page.locator('.menu').getByRole('link', { name }).click();

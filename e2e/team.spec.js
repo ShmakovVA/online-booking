@@ -15,9 +15,7 @@ import {
 
 const count = (results, status) => results.filter((r) => r.status === status).length;
 
-/**
-Календарь и n приглашённых администраторов, каждый со своей сессией.
-*/
+/** Календарь и n приглашённых администраторов, каждый со своей сессией. */
 async function team(url, n, schedule) {
   const c = await makeCalendar(url, schedule, void 0);
   const admins = [c.admin];

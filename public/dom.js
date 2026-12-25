@@ -83,12 +83,8 @@ export function form(fields, buttonText, onSubmit) {
   );
 }
 
-/**
-Шаг подтверждения телефона: заменяет содержимое box формой с кодом.
-*/
-/**
-Группы цифр помогают заметить опечатку: +7 900 123-45-67.
-*/
+/** Шаг подтверждения телефона: заменяет содержимое box формой с кодом. */
+/** Группы цифр помогают заметить опечатку: +7 900 123-45-67. */
 export const formatPhone = (phone) => phone.replace(/^(\+7)(\d{3})(\d{3})(\d{2})(\d{2})$/, '$1 $2 $3-$4-$5');
 
 export async function confirmPhone(box, data, onCode, back) {
@@ -115,9 +111,7 @@ export async function confirmPhone(box, data, onCode, back) {
   box.querySelector('input').focus();
 }
 
-/**
-Перерисовка создаёт новые кнопки; возвращаем фокус на ту же позицию, чтобы работала клавиатура.
-*/
+/** Перерисовка создаёт новые кнопки; возвращаем фокус на ту же позицию, чтобы работала клавиатура. */
 export function keepFocus(render) {
   const group = document.activeElement?.closest('[role=group]');
   const index = group ? [...group.children].indexOf(document.activeElement) : -1;
@@ -127,9 +121,7 @@ export function keepFocus(render) {
   }
 }
 
-/**
-Если сервис требует Google, а входа ещё не было, вместо формы показываем кнопку входа.
-*/
+/** Если сервис требует Google, а входа ещё не было, вместо формы показываем кнопку входа. */
 export function googleGate(me) {
   return !me.google.required || me.google.email
     ? null
@@ -146,9 +138,7 @@ export function googleGate(me) {
       );
 }
 
-/**
-register(phone) открывает регистрацию, если номер при входе оказался незнакомым.
-*/
+/** register(phone) открывает регистрацию, если номер при входе оказался незнакомым. */
 export function loginBox(me, done, register) {
   const gate = googleGate(me);
   if (gate) return gate;

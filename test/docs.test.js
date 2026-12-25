@@ -69,7 +69,7 @@ test('[Q3] ссылки в документах ведут на существу
       .slice(1)
       .map((rest) => rest.split(')', 1)[0]);
     for (const link of links.filter((l) => !/^(?:https?:|#)/.test(l))) {
-      assert.ok(existsSync(path.join(path.dirname(doc), link)), `${doc}: ${link}`);
+      assert.ok(existsSync(path.join(path.dirname(doc), link.split('#', 1)[0])), `${doc}: ${link}`);
     }
   }
 });

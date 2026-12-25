@@ -10,9 +10,7 @@ const parse = (row) => row && { ...row, days: JSON.parse(row.days), hours: JSON.
 
 const ownCalendar = (db, userId) => db.prepare('SELECT * FROM calendars WHERE owner_id = ?').get(userId);
 
-/**
-Календари, которыми управляет пользователь: сначала собственный.
-*/
+/** Календари, которыми управляет пользователь: сначала собственный. */
 export const adminCalendars = (db, userId) =>
   db
     .prepare(
@@ -57,9 +55,7 @@ export function createCalendar(db, owner, businessName, timezone) {
   return slug;
 }
 
-/**
-Первый календарь при регистрации; повторный вызов ничего не меняет.
-*/
+/** Первый календарь при регистрации; повторный вызов ничего не меняет. */
 export function ensureCalendar(db, owner, businessName, timezone) {
   if (!ownCalendar(db, owner.id)) createCalendar(db, owner, businessName, timezone);
 }
@@ -197,9 +193,7 @@ export const clientBookings = (db, userId) =>
     )
     .all(userId);
 
-/**
-scope: { clientId } для клиента или { calendarId } для администратора.
-*/
+/** scope: { clientId } для клиента или { calendarId } для администратора. */
 export function cancelBooking(db, scope, bookingId, now) {
   const b = db.prepare('SELECT * FROM bookings WHERE id = ?').get(bookingId);
   const allowed = b && (scope.clientId === b.client_id || scope.calendarId === b.calendar_id);

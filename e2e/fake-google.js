@@ -4,9 +4,7 @@ import { createServer } from 'node:http';
 const b64 = (x) => Buffer.from(typeof x === 'string' ? x : JSON.stringify(x)).toString('base64url');
 export const CLIENT_ID = 'test-client.apps.googleusercontent.com';
 
-/**
-Поддельный Google: страница выбора аккаунта, ключи и выпуск токенов, в том числе заведомо плохих.
-*/
+/** Поддельный Google: страница выбора аккаунта, ключи и выпуск токенов, в том числе заведомо плохих. */
 export async function startFakeGoogle() {
   const pair = generateKeyPairSync('rsa', { modulusLength: 2048 });
   const foreign = generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -51,9 +49,7 @@ export async function startFakeGoogle() {
     server.closeAllConnections();
   };
 
-  /**
-  Вход без браузера: проходит поток целиком и оставляет cookie в клиенте.
-  */
+  /** Вход без браузера: проходит поток целиком и оставляет cookie в клиенте. */
   google.signIn = async (client, options = {}) => {
     const start = await client.get('/auth/google?next=/my');
     const { searchParams } = new URL(start.headers.get('location'));

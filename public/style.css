@@ -695,3 +695,32 @@ button.avatar:hover {
     font-size: 14px;
   }
 }
+
+/* На широком экране список и форма стоят рядом, а уведомления уходят в угол и ничего не закрывают. */
+@media (width >= 1000px) {
+  main:has(.tabs) {
+    max-width: 1080px;
+  }
+
+  .panel.bookings:not([hidden]) {
+    display: grid;
+    grid-template-columns: 1fr 380px;
+    grid-template-rows: auto 1fr;
+    gap: 20px;
+    align-items: start;
+  }
+
+  .panel.bookings > section {
+    margin: 0;
+  }
+
+  .panel.bookings > :last-child {
+    grid-row: 1 / span 2;
+    grid-column: 2;
+  }
+
+  .toasts {
+    left: auto;
+    justify-items: end;
+  }
+}

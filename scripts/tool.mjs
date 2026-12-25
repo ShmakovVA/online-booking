@@ -1,8 +1,8 @@
 /**
-Запускает внешний проверяющий инструмент закреплённой версии: node scripts/tool.mjs trivy config .
-Файл скачивается из официального релиза и запускается, только если совпала контрольная сумма ниже.
-Trivy намеренно 0.69.3: выпуски 0.69.4–0.69.6 в марте 2026 были вредоносными (CVE-2026-33634).
-*/
+ * Запускает внешний проверяющий инструмент закреплённой версии: node scripts/tool.mjs trivy config .
+ * Файл скачивается из официального релиза и запускается, только если совпала контрольная сумма ниже.
+ * Trivy намеренно 0.69.3: выпуски 0.69.4–0.69.6 в марте 2026 были вредоносными (CVE-2026-33634).
+ */
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';

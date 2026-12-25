@@ -316,3 +316,8 @@ test('[N4] данные и сессия переживают перезапус�
     dir.remove();
   }
 });
+
+test('[N4] HEAD отвечает как GET, но без тела', async ({ app }) => {
+  const res = await fetch(app.url, { method: 'HEAD' });
+  expect([res.status, await res.text()]).toEqual([200, '']);
+});

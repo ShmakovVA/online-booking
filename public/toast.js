@@ -8,9 +8,7 @@ const stack = h('div', { className: 'toasts' });
 stack.setAttribute('role', 'status');
 document.body.append(stack);
 
-/**
-Короткое уведомление внизу экрана. Нажатиям не мешает и исчезает само.
-*/
+/** Короткое уведомление внизу экрана. Нажатиям не мешает и исчезает само. */
 export function toast(text) {
   const item = h('div', { className: 'toast' }, text);
   stack.append(item);
@@ -19,10 +17,10 @@ export function toast(text) {
 }
 
 /**
-Копирует текст, когда завершится ready. Вызывать нужно сразу в обработчике нажатия:
-Safari разрешает запись в буфер только в этот момент, а сам текст может прийти позже.
-@returns {Promise<boolean>} удалось ли скопировать
-*/
+ * Копирует текст, когда завершится ready. Вызывать нужно сразу в обработчике нажатия:
+ * Safari разрешает запись в буфер только в этот момент, а сам текст может прийти позже.
+ * @returns {Promise<boolean>} удалось ли скопировать
+ */
 export async function copyWhenReady(text, ready = Promise.resolve()) {
   try {
     const content = ready.then(() => new Blob([text], { type: 'text/plain' }));

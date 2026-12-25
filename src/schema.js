@@ -1,10 +1,10 @@
 /**
-Минимальный интерфейс базы, общий для Node.js и Cloudflare Durable Object.
-@typedef {object} Db
-@property {(sql: string) => { get(...p: any[]): any, all(...p: any[]): any[], run(...p: any[]): { changes: number } }} prepare
-@property {(sql: string) => void} exec
-@property {<T>(fn: () => T) => T} transaction атомарно и с исключительной записью
-*/
+ * Минимальный интерфейс базы, общий для Node.js и Cloudflare Durable Object.
+ * @typedef {object} Db
+ * @property {(sql: string) => { get(...p: any[]): any, all(...p: any[]): any[], run(...p: any[]): { changes: number } }} prepare
+ * @property {(sql: string) => void} exec
+ * @property {<T>(fn: () => T) => T} transaction атомарно и с исключительной записью
+ */
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -68,6 +68,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_seat
   ON bookings(calendar_id, starts_at, seat) WHERE cancelled_at IS NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS uq_client_slot
   ON bookings(calendar_id, starts_at, client_id) WHERE cancelled_at IS NULL;
+CREATE INDEX IF NOT EXISTS ix_admin ON calendar_admins(user_id);
+CREATE INDEX IF NOT EXISTS ix_google ON users(google_sub);
 CREATE INDEX IF NOT EXISTS ix_owner ON calendars(owner_id);
 CREATE INDEX IF NOT EXISTS ix_client ON bookings(client_id, starts_at);
 -- Transactional outbox: событие пишется в одной транзакции с записью.
@@ -80,16 +82,17 @@ CREATE TABLE IF NOT EXISTS webhook_events (
   next_attempt_at INTEGER NOT NULL,
   last_result TEXT
 );
+CREATE INDEX IF NOT EXISTS ix_event_booking ON webhook_events(booking_id);
 CREATE INDEX IF NOT EXISTS ix_events_due ON webhook_events(status, next_attempt_at);
 `;
 
 const VERSION = '5';
 
 /**
-SQLite не умеет снимать UNIQUE со столбца, а удалить таблицу, на которую ссылаются, нельзя.
-Поэтому календари и зависимые от них таблицы пересобираются вместе, со всеми строками.
-@param {Db} db
-*/
+ * SQLite не умеет снимать UNIQUE со столбца, а удалить таблицу, на которую ссылаются, нельзя.
+ * Поэтому календари и зависимые от них таблицы пересобираются вместе, со всеми строками.
+ * @param {Db} db
+ */
 function allowSeveralCalendars(db) {
   const tables = ['calendars', 'calendar_admins', 'bookings', 'webhook_events']; // от родителей к потомкам
   for (const table of tables) {
@@ -107,17 +110,17 @@ function allowSeveralCalendars(db) {
 }
 
 /**
-Как перевести базу предыдущей версии на следующую без потери данных. @type {Record<string, (db: Db) => void>}
-*/
+ * Как перевести базу предыдущей версии на следующую без потери данных. @type {Record<string, (db: Db) => void>}
+ */
 const UPGRADES = {
   3: (db) => db.exec('ALTER TABLE google_sessions ADD COLUMN picture TEXT'),
   4: allowSeveralCalendars,
 };
 
 /**
-Создаёт таблицы, обновляет базу прежней версии и не запускает сервис на незнакомой.
-@param {Db} db
-*/
+ * Создаёт таблицы, обновляет базу прежней версии и не запускает сервис на незнакомой.
+ * @param {Db} db
+ */
 export function migrate(db) {
   db.transaction(() => {
     const has = (name) => db.prepare("SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = ?").get(name);

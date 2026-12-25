@@ -243,3 +243,14 @@ test('[N8] ссылка для клиентов занимает одну стр
   await page.locator('header').getByRole('link', { name: 'Онлайн-запись' }).click();
   await expect(page).toHaveURL(/\/admin$/);
 });
+
+test('[U1] на компьютере записи и форма стоят рядом', async ({ page, app }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const c = await makeCalendar(app.url);
+  await loginUi(page, c.owner.phone, '/admin');
+  const list = await box(page, 'Предстоящие записи').boundingBox();
+  const form = await box(page, 'Записать клиента').boundingBox();
+  expect(form.x).toBeGreaterThan(list.x + list.width);
+  expect(Math.abs(form.y - list.y)).toBeLessThanOrEqual(1);
+  expect(form.x + form.width).toBeLessThanOrEqual(1440);
+});

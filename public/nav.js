@@ -7,9 +7,7 @@ async function logout() {
   location.assign('/');
 }
 
-/**
-Фото лежит поверх первой буквы имени: если оно не загрузится, останется буква.
-*/
+/** Фото лежит поверх первой буквы имени: если оно не загрузится, останется буква. */
 function photo(url) {
   const img = h('img', { alt: '', width: 44, height: 44, referrerPolicy: 'no-referrer' });
   img.addEventListener('error', () => img.remove());
@@ -17,9 +15,7 @@ function photo(url) {
   return img;
 }
 
-/**
-Меню профиля. Закрытие по щелчку мимо и по Escape даёт сам браузер (popover).
-*/
+/** Меню профиля. Закрытие по щелчку мимо и по Escape даёт сам браузер (popover). */
 function profile(me) {
   const phone = me.user && formatPhone(me.user.phone);
   const name = me.user ? `${me.user.firstName} ${me.user.lastName}` : me.google.email;
@@ -50,9 +46,7 @@ function profile(me) {
   return [button, menu];
 }
 
-/**
-В шапке только знак и профиль. Знак ведёт на главный экран: администратора это его календарь.
-*/
+/** В шапке только знак и профиль. Знак ведёт на главный экран: администратора это его календарь. */
 export function drawNav(me) {
   const signedIn = me.user || me.google.email;
   nav.replaceChildren(

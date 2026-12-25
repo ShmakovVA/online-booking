@@ -3,14 +3,14 @@ import { h } from './dom.js';
 let onHash;
 
 /**
-Переключатель разделов. Это обычные ссылки на #раздел: работают «Назад», обновление страницы и клавиатура.
-Разделы только скрываются, поэтому введённое в формах не теряется.
-@param {string} label название для программ экранного доступа
-@param {{ id: string, title: string, badge?: HTMLElement, content: HTMLElement[] }[]} tabs
-*/
+ * Переключатель разделов. Это обычные ссылки на #раздел: работают «Назад», обновление страницы и клавиатура.
+ * Разделы только скрываются, поэтому введённое в формах не теряется.
+ * @param {string} label название для программ экранного доступа
+ * @param {{ id: string, title: string, badge?: HTMLElement, content: HTMLElement[] }[]} tabs
+ */
 export function tabbed(label, tabs) {
   const links = tabs.map(({ id, title, badge }) => h('a', { href: `#${id}` }, title, badge));
-  const panels = tabs.map(({ content }) => h('div', {}, content));
+  const panels = tabs.map(({ id, content }) => h('div', { className: `panel ${id}` }, content));
   const switcher = h('nav', { className: 'tabs', ariaLabel: label }, links);
   switcher.style.setProperty('--count', String(tabs.length));
 

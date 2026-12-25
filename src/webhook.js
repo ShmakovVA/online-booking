@@ -12,9 +12,7 @@ export function validSignature(body, header, secret) {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-/**
-Доставка «минимум один раз»: получатель отсекает дубли по X-Webhook-Id.
-*/
+/** Доставка «минимум один раз»: получатель отсекает дубли по X-Webhook-Id. */
 export async function deliverDue(db, { url, secret, retryBaseMs = 2000, send = fetch }) {
   const due = db
     .prepare(
@@ -57,19 +55,21 @@ export async function deliverDue(db, { url, secret, retryBaseMs = 2000, send = f
       let status = 'pending';
       if (isOk) status = 'delivered';
       else if (attempt >= MAX_ATTEMPTS) status = 'failed';
-      db.prepare('UPDATE webhook_events SET status = ?, next_attempt_at = ?, last_result = ? WHERE id = ?').run(
+      db.prepare(
+        'UPDATE webhook_events SET status = ?, next_attempt_at = ?, last_result = ?, payload = ? WHERE id = ?',
+      ).run(
         status,
         Date.now() + retryBaseMs * 2 ** (attempt - 1),
         result,
+        isOk ? '' : event.payload, // доставленное событие не хранит копию личных данных
+
         event.id,
       );
     }),
   );
 }
 
-/**
-Когда нужно проснуться для следующей попытки; null, если очередь пуста.
-*/
+/** Когда нужно проснуться для следующей попытки; null, если очередь пуста. */
 export const nextAttemptAt = (db) =>
   db.prepare("SELECT MIN(next_attempt_at) AS at FROM webhook_events WHERE status = 'pending'").get().at;
 

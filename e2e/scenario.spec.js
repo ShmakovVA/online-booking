@@ -1,8 +1,6 @@
 import { bookUi, box, chip, clientLink, expect, person, registerUi, test } from './helpers.js';
 
-/**
-Сквозная история; при ARTIFACTS=1 сохраняет скриншоты в docs/artifacts.
-*/
+/** Сквозная история; при ARTIFACTS=1 сохраняет скриншоты в docs/artifacts. */
 test('[R7.2] демонстрационный сценарий целиком', async ({ page, browser, app }, info) => {
   const shot = (p, name) =>
     process.env.ARTIFACTS && p.screenshot({ path: `docs/artifacts/${info.project.name}-${name}.png`, fullPage: true });
@@ -38,6 +36,11 @@ test('[R7.2] демонстрационный сценарий целиком', 
     })
     .toBe(2);
   await shot(page, '4-admin');
+  if (process.env.ARTIFACTS && info.project.name === 'desktop') {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await expect(page.locator('.toast')).toHaveCount(0, { timeout: 10_000 });
+    await page.screenshot({ path: 'docs/artifacts/hero.png' }); // первая страница README
+  }
 
   await first.getByRole('main').getByRole('link', { name: 'Мои записи' }).click();
   await expect(first.getByRole('button', { name: 'Отменить' })).toBeVisible();

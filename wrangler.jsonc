@@ -7,6 +7,10 @@
   "build": { "command": "node scripts/embed-public.mjs" },
   "durable_objects": { "bindings": [{ "name": "BOOKING", "class_name": "BookingService" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["BookingService"] }],
+  "ratelimits": [
+    { "name": "READS", "namespace_id": "2025122501", "simple": { "limit": 240, "period": 60 } },
+    { "name": "WRITES", "namespace_id": "2025122502", "simple": { "limit": 60, "period": 60 } },
+  ],
   "workers_dev": true,
   "preview_urls": false,
   "observability": { "enabled": true },

@@ -29,9 +29,7 @@ export function isTimezone(tz) {
   }
 }
 
-/**
-Местное время в поясе tz, представленное как «псевдо-UTC» в мс.
-*/
+/** Местное время в поясе tz, представленное как «псевдо-UTC» в мс. */
 function wallClock(ms, tz) {
   const p = Object.fromEntries(
     formatter(tz)
@@ -41,18 +39,14 @@ function wallClock(ms, tz) {
   return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
 }
 
-/**
-Местное время -> UTC. null, если такого времени нет (перевод часов вперёд).
-*/
+/** Местное время -> UTC. null, если такого времени нет (перевод часов вперёд). */
 function toUtc(wall, tz) {
   let utc = wall - (wallClock(wall, tz) - wall);
   utc -= wallClock(utc, tz) - wall;
   return wallClock(utc, tz) === wall ? utc : null;
 }
 
-/**
-Все слоты календаря, начиная с now, на days дней вперёд (сегодня включительно).
-*/
+/** Все слоты календаря, начиная с now, на days дней вперёд (сегодня включительно). */
 export function generateSlots(calendar, now, days) {
   const local = new Date(wallClock(now, calendar.timezone));
   const slots = [];

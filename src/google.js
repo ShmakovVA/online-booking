@@ -4,31 +4,31 @@ import { parseCookies, SESSION_MS, sessionCookie, sha } from './auth.js';
 import { HttpError } from './errors.js';
 
 /**
-@typedef {object} GoogleConfig
-@property {boolean} required без входа через Google нельзя подтвердить телефон
-@property {string} [clientId]
-@property {string} publicUrl внешний адрес сервиса без завершающей косой черты
-@property {string} [authUrl]
-@property {string} [certsUrl]
-*/
+ * @typedef {object} GoogleConfig
+ * @property {boolean} required без входа через Google нельзя подтвердить телефон
+ * @property {string} [clientId]
+ * @property {string} publicUrl внешний адрес сервиса без завершающей косой черты
+ * @property {string} [authUrl]
+ * @property {string} [certsUrl]
+ */
 
 const ISSUERS = new Set(['https://accounts.google.com', 'accounts.google.com']);
 const FLOW_SECONDS = 600;
+/** Иначе один человек мог бы занять все места чужого календаря, меняя выдуманные номера. */
+const MAX_PHONES = 10;
 // eslint-disable-next-line security/detect-unsafe-regex -- один необязательный блок без вложенных повторов
 const safeNext = (path) => (/^\/(?:admin|my|c\/[\w-]+)?$/.test(path ?? '') ? path : '/');
-/**
-Фото принимаем только с серверов Google: этот же адрес разрешён в CSP.
-*/
+/** Фото принимаем только с серверов Google: этот же адрес разрешён в CSP. */
 const safePicture = (url) =>
   typeof url === 'string' && /^https:\/\/[\w-]+\.googleusercontent\.com\//.test(url) ? url : null;
 const decode = (part) => JSON.parse(Buffer.from(part, 'base64url').toString('utf8'));
 
 /**
-Вход через Google по OpenID Connect: response_type=id_token, ответ приходит POST-формой.
-Секрет клиента не нужен: подпись токена проверяется открытыми ключами Google.
-@param {import('./schema.js').Db} db
-@param {GoogleConfig} [config]
-*/
+ * Вход через Google по OpenID Connect: response_type=id_token, ответ приходит POST-формой.
+ * Секрет клиента не нужен: подпись токена проверяется открытыми ключами Google.
+ * @param {import('./schema.js').Db} db
+ * @param {GoogleConfig} [config]
+ */
 export function createGoogle(db, config = { required: false, publicUrl: '' }) {
   const authUrl = config.authUrl || 'https://accounts.google.com/o/oauth2/v2/auth';
   const certsUrl = config.certsUrl || 'https://www.googleapis.com/oauth2/v3/certs';
@@ -134,9 +134,7 @@ export function createGoogle(db, config = { required: false, publicUrl: '' }) {
             .get(sha(token), now)
         : undefined,
 
-    /**
-    Номер, который этот аккаунт Google подтверждал последним: подсказка для повторного входа.
-    */
+    /** Номер, который этот аккаунт Google подтверждал последним: подсказка для повторного входа. */
     lastPhone: (googleUser) =>
       googleUser
         ? (db.prepare('SELECT phone FROM users WHERE google_sub = ? ORDER BY id DESC').get(googleUser.sub)?.phone ??
@@ -145,15 +143,18 @@ export function createGoogle(db, config = { required: false, publicUrl: '' }) {
 
     logout: (token) => token && db.prepare('DELETE FROM google_sessions WHERE token_hash = ?').run(sha(token)),
 
-    /**
-    Закрепляет номер за первым подтвердившим его аккаунтом Google; остальным отказывает.
-    */
+    /** Закрепляет номер за первым подтвердившим его аккаунтом Google; остальным отказывает. */
     bind(user, googleUser) {
       if (!config.required) return user;
       if (!googleUser) throw new HttpError(401, 'Сначала войдите через Google');
       if (!user) return user;
       if (user.google_sub && user.google_sub !== googleUser.sub) {
         throw new HttpError(403, 'Этот номер закреплён за другим аккаунтом Google');
+      }
+      if (user.google_sub) return user;
+      const { n } = db.prepare('SELECT COUNT(*) AS n FROM users WHERE google_sub = ?').get(googleUser.sub);
+      if (n >= MAX_PHONES) {
+        throw new HttpError(403, `К аккаунту Google можно привязать не больше ${MAX_PHONES} номеров`);
       }
       db.prepare('UPDATE users SET google_sub = ? WHERE id = ?').run(googleUser.sub, user.id);
       return user;

@@ -4,9 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 
 import { migrate } from './schema.js';
 
-/**
-База для Node.js. @returns {import('./schema.js').Db & { close(): void }}
-*/
+/** База для Node.js. @returns {import('./schema.js').Db & { close(): void }} */
 export function openDb(path) {
   if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
   const sqlite = new DatabaseSync(path);
@@ -16,9 +14,7 @@ export function openDb(path) {
     prepare: (sql) => /** @type {any} */ (sqlite.prepare(sql)),
     exec: (sql) => sqlite.exec(sql),
     close: () => sqlite.close(),
-    /**
-    BEGIN IMMEDIATE сразу берёт блокировку записи: проверка мест и вставка неделимы.
-    */
+    /** BEGIN IMMEDIATE сразу берёт блокировку записи: проверка мест и вставка неделимы. */
     transaction(function_) {
       sqlite.exec('BEGIN IMMEDIATE');
       try {

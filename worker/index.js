@@ -5,9 +5,7 @@ import { migrate } from '../src/schema.js';
 import { deliverDue, nextAttemptAt } from '../src/webhook.js';
 import files from './public.gen.js';
 
-/**
-Тот же интерфейс базы, что и в src/db.js, поверх SQLite внутри Durable Object.
-*/
+/** Тот же интерфейс базы, что и в src/db.js, поверх SQLite внутри Durable Object. */
 function durableDatabase(storage) {
   const { sql } = storage;
   return {
@@ -24,9 +22,7 @@ function durableDatabase(storage) {
   };
 }
 
-/**
-Единственный экземпляр: все записи идут через один поток и одну базу, гонок между машинами нет.
-*/
+/** Единственный экземпляр: все записи идут через один поток и одну базу, гонок между машинами нет. */
 export class BookingService extends DurableObject {
   constructor(context, environment) {
     super(context, environment);
@@ -57,9 +53,7 @@ export class BookingService extends DurableObject {
     if (at !== null) await this.ctx.storage.setAlarm(at);
   }
 
-  /**
-  Вместо постоянного опроса очереди: просыпаемся ровно к следующей попытке.
-  */
+  /** Вместо постоянного опроса очереди: просыпаемся ровно к следующей попытке. */
   async alarm() {
     const external = this.env.WEBHOOK_URL;
     await deliverDue(this.db, {
@@ -71,10 +65,26 @@ export class BookingService extends DurableObject {
   }
 }
 
+/** Предел запросов с одного адреса. Проверяется до базы, чтобы поток запросов не занял её единственный поток. */
+async function isAllowed(request, environment) {
+  const key = request.headers.get('cf-connecting-ip') ?? 'local';
+  const limiter = request.method === 'GET' ? environment.READS : environment.WRITES;
+  const { success } = await limiter.limit({ key });
+  return success;
+}
+
+const tooMany = () =>
+  Response.json(
+    { error: 'Слишком много запросов. Подождите минуту' },
+    { status: 429, headers: { 'retry-after': '60', 'cache-control': 'no-store' } },
+  );
+
 export default {
-  fetch(request, environment) {
-    return environment.WEBHOOK_SECRET
-      ? (serveStatic(files, request) ?? environment.BOOKING.get(environment.BOOKING.idFromName('main')).fetch(request))
-      : new Response('WEBHOOK_SECRET не задан', { status: 503 });
+  async fetch(request, environment) {
+    if (!environment.WEBHOOK_SECRET) return new Response('WEBHOOK_SECRET не задан', { status: 503 });
+    const page = serveStatic(files, request);
+    if (page) return page;
+    if (!(await isAllowed(request, environment))) return tooMany();
+    return environment.BOOKING.get(environment.BOOKING.idFromName('main')).fetch(request);
   },
 };

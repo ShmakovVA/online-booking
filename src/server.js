@@ -35,9 +35,7 @@ const app = createApp(db, {
   },
 });
 
-/**
-Переводит запрос Node.js в стандартный Request. Заголовок Host не используется намеренно.
-*/
+/** Переводит запрос Node.js в стандартный Request. Заголовок Host не используется намеренно. */
 function toRequest(request) {
   const hasBody = !['GET', 'HEAD'].includes(request.method);
   return new Request(new URL(`http://localhost${request.url}`), {

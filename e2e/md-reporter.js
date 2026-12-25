@@ -1,8 +1,6 @@
 import { writeFileSync } from 'node:fs';
 
-/**
-При ARTIFACTS=1 сохраняет итог прогона в docs/artifacts/e2e-report.md.
-*/
+/** При ARTIFACTS=1 сохраняет итог прогона в docs/artifacts/e2e-report.md. */
 export default class MdReporter {
   rows = [];
   onTestEnd(test, result) {

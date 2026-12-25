@@ -16,9 +16,7 @@ export function normalizePhone(raw) {
   return '+' + digits;
 }
 
-/**
-Единственная точка, которую нужно заменить при подключении настоящего SMS-провайдера.
-*/
+/** Единственная точка, которую нужно заменить при подключении настоящего SMS-провайдера. */
 export function verifyCode(_phone, code) {
   if (String(code ?? '') !== '0000') throw new HttpError(401, 'Неверный код подтверждения');
 }
@@ -32,9 +30,9 @@ export function requireName(value, label) {
 export const findUser = (db, phone) => db.prepare('SELECT * FROM users WHERE phone = ?').get(phone);
 
 /**
-Пользователь после подтверждения телефона кодом. Если номер раньше внёс администратор,
-имя заменяется на то, что указал сам владелец номера.
-*/
+ * Пользователь после подтверждения телефона кодом. Если номер раньше внёс администратор,
+ * имя заменяется на то, что указал сам владелец номера.
+ */
 export function verifiedUser(db, { phone, firstName, lastName }, now) {
   const existing = findUser(db, phone);
   if (existing?.verified) return existing;
@@ -47,9 +45,7 @@ export function verifiedUser(db, { phone, firstName, lastName }, now) {
     .get(phone, requireName(firstName, 'имя'), requireName(lastName, 'фамилию'), now);
 }
 
-/**
-Пользователь, которого вносит администратор. Данные существующего не меняются.
-*/
+/** Пользователь, которого вносит администратор. Данные существующего не меняются. */
 export function invitedUser(db, { phone, firstName, lastName }, now) {
   return (
     findUser(db, phone) ??

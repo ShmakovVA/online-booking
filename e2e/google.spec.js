@@ -201,3 +201,18 @@ test('[G7] фото принимается только с серверов Goog
   ];
   for (const bad of [...foreign, 5, undefined]) expect(await signIn(bad), String(bad)).toBeNull();
 });
+
+test('[G3] к одному аккаунту Google привязывается не больше 10 номеров', async ({ secured }) => {
+  const c = await securedCalendar(secured);
+  secured.google.account = { sub: 'g-many', email: 'many@example.com' };
+  const many = apiClient(secured.url);
+  await secured.google.signIn(many);
+  const statuses = [];
+  for (let i = 0; i < 12; i++) {
+    const res = await many.post('/api/auth/register', { ...person(), code: '0000' });
+    statuses.push(res.status);
+  }
+  expect(statuses).toEqual([...Array.from({ length: 10 }, () => 200), 403, 403]);
+  expect((await many.book(c.slug, c.startsAt)).status).toBe(403);
+  expect((await apiClient(secured.url).get(`/api/calendars/${c.slug}`)).data.slots.at(-1).free).toBe(1);
+});

@@ -40,6 +40,9 @@ export default [
         'isolated-functions',
         'max-nested-calls',
         'multiline-comment-style',
+        'no-asterisk-prefix-in-documentation-comments', // JSDoc без звёздочек непривычно читать
+        'single-line-block-comment-style',
+
         'name-replacements',
         'consistent-boolean-name',
         'no-await-expression-member',

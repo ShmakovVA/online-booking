@@ -53,8 +53,11 @@
 | N7         | `public/nav.js`, `public/style.css`                             | `e2e/quality.spec.js`                                           |
 | N8         | `public/tabs.js`, `public/admin.js`                             | `e2e/quality.spec.js`                                           |
 | N9         | `public/toast.js`, `public/admin.js`                            | `e2e/admin.spec.js`, `e2e/team.spec.js`                         |
+| U1         | `public/style.css`, `public/tabs.js`                            | `e2e/quality.spec.js`                                           |
+| P1         | `src/schema.js`                                                 | `test/app.test.js`                                              |
 | C1         | `worker/index.js`, `wrangler.jsonc`                             | `e2e/worker.spec.js`                                            |
 | C2         | `Dockerfile`, `compose.yaml`                                    | CI: `scripts/container-check.sh`                                |
+| C3         | `worker/index.js`, `wrangler.jsonc`                             | `e2e/worker.spec.js`                                            |
 | Q1         | `eslint.config.js`, `.githooks/pre-commit`                      | CI: `npm run lint`                                              |
 | Q2         | `scripts/tool.mjs`, `trivy.yaml`                                | CI: `npm run trivy`, `npm run trivy:image`                      |
 | Q3         | `test/docs.test.js`                                             | `test/docs.test.js`                                             |

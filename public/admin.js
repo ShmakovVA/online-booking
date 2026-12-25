@@ -22,7 +22,16 @@ const DAYS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 const HOURS = Array.from({ length: 24 }, (_, index) => index);
 const hh = (hour) => `${String(hour).padStart(2, '0')}:00`;
 const WEBHOOK = { delivered: 'доставлен', pending: 'в очереди', failed: 'не доставлен' };
+/** Пока человек работает, экран обновляется часто, а забытая вкладка почти не тратит ресурсы. */
 const REFRESH_MS = 3000;
+const IDLE_REFRESH_MS = 20_000;
+const IDLE_AFTER_MS = 60_000;
+let lastActive = Date.now();
+for (const event of ['pointerdown', 'keydown', 'visibilitychange']) {
+  document.addEventListener(event, () => {
+    lastActive = Date.now();
+  });
+}
 let refreshTimer;
 
 export function home(me, phone) {
@@ -233,9 +242,7 @@ function bookingRow(b, c, refresh) {
   );
 }
 
-/**
-Записи и свободные места обновляются сами: рядом могут работать другие администраторы и клиенты.
-*/
+/** Записи и свободные места обновляются сами: рядом могут работать другие администраторы и клиенты. */
 function liveSections(c, initial, badge) {
   const list = h('div');
   const select = h('select', { name: 'startsAt', required: true });
@@ -274,9 +281,13 @@ function liveSections(c, initial, badge) {
     show(await api(`/admin?calendar=${c.slug}`));
   }
   show(initial);
+  let refreshedAt = Date.now();
   clearInterval(refreshTimer);
   refreshTimer = setInterval(() => {
-    if (!document.hidden) refresh().catch(() => {});
+    const isIdle = Date.now() - lastActive > IDLE_AFTER_MS;
+    if (document.hidden || (isIdle && Date.now() - refreshedAt < IDLE_REFRESH_MS)) return;
+    refreshedAt = Date.now();
+    refresh().catch(() => {});
   }, REFRESH_MS);
 
   const bookingForm = form(
@@ -360,9 +371,7 @@ function adminsSection(c, admins, reload) {
   );
 }
 
-/**
-Название бизнеса, выбор календаря и создание нового.
-*/
+/** Название бизнеса, выбор календаря и создание нового. */
 function headingSection(me, calendars, current) {
   const nameField = field('Название нового бизнеса', { name: 'businessName', required: true, maxLength: 60 });
   const creation = h(
@@ -396,9 +405,7 @@ function headingSection(me, calendars, current) {
   return [h('h1', { className: 'unseen' }, current.title), select, creation];
 }
 
-/**
-Выбранный календарь хранится в адресе, чтобы пережить обновление страницы.
-*/
+/** Выбранный календарь хранится в адресе, чтобы пережить обновление страницы. */
 function openCalendar(me, slug) {
   history.pushState(null, '', `/admin?calendar=${slug}`);
   return admin(me, slug);

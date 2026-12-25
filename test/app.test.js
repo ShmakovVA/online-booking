@@ -8,10 +8,12 @@ import { after, before, test } from 'node:test';
 
 import { createApp } from '../src/app.js';
 import { normalizePhone } from '../src/auth.js';
+import { adminCalendars, availableSlots, calendarBookings, clientBookings } from '../src/booking.js';
 import { openDb as openDatabase } from '../src/db.js';
+import { createGoogle } from '../src/google.js';
 import { migrate } from '../src/schema.js';
 import { generateSlots } from '../src/time.js';
-import { deliverDue, validSignature } from '../src/webhook.js';
+import { deliverDue, nextAttemptAt, validSignature } from '../src/webhook.js';
 
 let db,
   app,
@@ -232,4 +234,32 @@ test('[N4] база прежней версии обновляется без п
   old.exec("UPDATE meta SET value = '99'");
   assert.throws(() => migrate(old), /другой версией/);
   old.close();
+});
+
+test('[P1] частые запросы идут по индексам и не перебирают таблицы целиком', () => {
+  const real = openDatabase(':memory:');
+  const plans = [];
+  const spy = {
+    ...real,
+    prepare: (sql) => {
+      if (/^\s*SELECT/i.test(sql)) plans.push([sql, real.prepare(`EXPLAIN QUERY PLAN ${sql}`)]);
+      return real.prepare(sql);
+    },
+  };
+  adminCalendars(spy, 1);
+  calendarBookings(spy, 1, 0);
+  availableSlots(spy, { id: 1, days: [1], hours: [1], capacity: 1, timezone: 'UTC' }, 0);
+  clientBookings(spy, 1);
+  nextAttemptAt(spy);
+  createGoogle(spy, { required: true, publicUrl: '' }).lastPhone({ sub: 'x' });
+  assert.equal(plans.length, 6);
+  for (const [sql, plan] of plans) {
+    const count = sql.split('?').length - 1;
+    const steps = plan.all(...Array.from({ length: count }, () => 1)).map((row) => row.detail);
+    assert.ok(
+      steps.every((step) => !step.startsWith('SCAN')),
+      `${sql}\n${steps.join('\n')}`,
+    );
+  }
+  real.close();
 });

@@ -6,10 +6,8 @@ import { apiClient, expect, freePort, person, SCHEDULE, startReceiver, tempDir, 
 
 test.setTimeout(90_000);
 
-/**
-Проверяет сборку для Cloudflare в настоящей среде workerd, а не в Node.js.
-*/
-test('[C1][M2][R3.5] Worker: Google, запись, 40 параллельных запросов, отмена, webhook', async () => {
+/** Проверяет сборку для Cloudflare в настоящей среде workerd, а не в Node.js. */
+test('[C1][C3][M2][R3.5] Worker: Google, запись, 40 параллельных запросов, отмена, webhook', async () => {
   const dir = tempDir();
   const google = await startFakeGoogle();
   const receiver = await startReceiver();
@@ -77,6 +75,11 @@ test('[C1][M2][R3.5] Worker: Google, запись, 40 параллельных �
       .poll(async () => (await admin.get('/api/admin')).data.bookings.map((b) => b.webhookStatus), { timeout: 20_000 })
       .toEqual(['delivered', 'delivered']);
     expect(new Set(receiver.got.map((g) => g.headers['x-webhook-id'])).size).toBe(3);
+
+    // предел запросов: лишние отклоняются до базы, страницы продолжают открываться
+    const flood = await Promise.all(Array.from({ length: 80 }, () => apiClient(url).post('/api/auth/logout')));
+    expect(flood.filter((r) => r.status === 429).length).toBeGreaterThan(0);
+    expect((await fetch(url)).status).toBe(200);
   } finally {
     if (proc.exitCode === null) {
       process.kill(-proc.pid, 'SIGTERM');

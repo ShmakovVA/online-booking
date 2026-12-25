@@ -24,15 +24,15 @@ const json = (status, data) =>
     'cache-control': 'no-store',
   });
 
-/**
-Страницы и файлы интерфейса. @param {Record<string, string>} files имя файла -> содержимое
-*/
+/** Страницы и файлы интерфейса. @param {Record<string, string>} files имя файла -> содержимое */
 export function serveStatic(files, request) {
   const path = new URL(request.url).pathname;
   const name = isPage(path) ? 'index.html' : path.slice(1);
-  if (request.method !== 'GET' || !Object.hasOwn(files, name)) return null;
+  // HEAD присылают мессенджеры и проверки доступности
+  if (!['GET', 'HEAD'].includes(request.method) || !Object.hasOwn(files, name)) return null;
   const type = TYPES[name.split('.').pop()];
-  return respond(200, files[name], { 'content-type': `${type}; charset=utf-8`, 'cache-control': 'no-cache' });
+  const body = request.method === 'HEAD' ? null : files[name];
+  return respond(200, body, { 'content-type': `${type}; charset=utf-8`, 'cache-control': 'no-cache' });
 }
 
 async function readBody(request) {
@@ -62,9 +62,7 @@ function parseJson(request, raw) {
 
 const publicUser = (u) => (u ? { firstName: u.first_name, lastName: u.last_name, phone: u.phone } : null);
 
-/**
-Имя, фамилия и телефон из тела запроса, уже проверенные.
-*/
+/** Имя, фамилия и телефон из тела запроса, уже проверенные. */
 const personFrom = (body) => ({
   firstName: auth.requireName(body.firstName, 'имя'),
   lastName: auth.requireName(body.lastName, 'фамилию'),
@@ -72,11 +70,11 @@ const personFrom = (body) => ({
 });
 
 /**
-Приложение без привязки к среде: принимает Request, возвращает Response.
-@param {import('./schema.js').Db} db
-@param {{ webhookSecret: string, secureCookie?: boolean, onMockWebhook?: (raw: string) => void,
-google?: import('./google.js').GoogleConfig }} config
-*/
+ * Приложение без привязки к среде: принимает Request, возвращает Response.
+ * @param {import('./schema.js').Db} db
+ * @param {{ webhookSecret: string, secureCookie?: boolean, onMockWebhook?: (raw: string) => void,
+ * google?: import('./google.js').GoogleConfig }} config
+ */
 export function createApp(db, { webhookSecret, secureCookie = false, onMockWebhook = () => {}, google: googleConfig }) {
   const google = createGoogle(db, googleConfig);
 
@@ -84,9 +82,7 @@ export function createApp(db, { webhookSecret, secureCookie = false, onMockWebho
     if (!user) throw new HttpError(401, 'Войдите по номеру телефона');
     return user;
   };
-  /**
-  Права проверяются на каждый запрос: удалённый администратор теряет доступ сразу.
-  */
+  /** Права проверяются на каждый запрос: удалённый администратор теряет доступ сразу. */
   const needCalendar = ({ user, query }) => {
     const calendars = booking.adminCalendars(db, need(user).id);
     const slug = query.get('calendar');
@@ -101,9 +97,7 @@ export function createApp(db, { webhookSecret, secureCookie = false, onMockWebho
   };
   const isAdmin = (user) => booking.adminCalendars(db, user.id).length > 0;
 
-  /**
-  @type {[string, RegExp, (ctx: any) => object][]}
-  */
+  /** @type {[string, RegExp, (ctx: any) => object][]} */
   const routes = [
     [
       'GET',
@@ -128,7 +122,7 @@ export function createApp(db, { webhookSecret, secureCookie = false, onMockWebho
       ({ body, login, googleUser }) => {
         const phone = auth.normalizePhone(body.phone);
         auth.verifyCode(phone, body.code);
-        const user = google.bind(auth.findUser(db, phone), googleUser);
+        const user = db.transaction(() => google.bind(auth.findUser(db, phone), googleUser));
         if (!user) throw new HttpError(404, 'Этот номер ещё не зарегистрирован');
         login(user);
         return { isAdmin: isAdmin(user) };
@@ -308,9 +302,7 @@ export function createApp(db, { webhookSecret, secureCookie = false, onMockWebho
     ],
   ];
 
-  /**
-  Маршруты с точным адресом, которым не нужна сессия.
-  */
+  /** Маршруты с точным адресом, которым не нужна сессия. */
   const PLAIN = {
     'GET /healthz': () => {
       db.prepare('SELECT 1 AS ok').get();
@@ -331,9 +323,7 @@ export function createApp(db, { webhookSecret, secureCookie = false, onMockWebho
     },
   };
 
-  /**
-  @param {Request} request @returns {Promise<Response>}
-  */
+  /** @param {Request} request @returns {Promise<Response>} */
   async function handle(request) {
     const url = new URL(request.url);
     const path = url.pathname;
@@ -373,9 +363,7 @@ export function createApp(db, { webhookSecret, secureCookie = false, onMockWebho
   }
 
   return {
-    /**
-    @param {Request} request @returns {Promise<Response>}
-    */
+    /** @param {Request} request @returns {Promise<Response>} */
     async fetch(request) {
       try {
         return await handle(request);

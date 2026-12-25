@@ -19,9 +19,7 @@ test.setTimeout(45_000);
 const statusOf = (db, bookingId) =>
   db.prepare('SELECT status, attempts, last_result FROM webhook_events WHERE booking_id = ?').get(bookingId);
 
-/**
-Отдельный сервер и внешняя система: сбои одного теста не влияют на другие.
-*/
+/** Отдельный сервер и внешняя система: сбои одного теста не влияют на другие. */
 const isolated = test.extend({
   own: async ({}, use) => {
     const dir = tempDir();
@@ -103,6 +101,8 @@ isolated('[N4] временный сбой: повторы с тем же id д�
   const { bookingId } = (await apiClient(own.server.url).book(c.slug, c.startsAt)).data;
   await expect.poll(() => statusOf(own.db, bookingId).status).toBe('delivered');
   expect(statusOf(own.db, bookingId).attempts).toBe(3);
+  const { payload } = own.db.prepare('SELECT payload FROM webhook_events WHERE booking_id = ?').get(bookingId);
+  expect(payload).toBe(''); // после доставки копия личных данных не хранится
   expect(new Set(own.receiver.got.map((g) => g.headers['x-webhook-id'])).size).toBe(1);
 });
 
