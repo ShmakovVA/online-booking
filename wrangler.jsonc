@@ -9,5 +9,8 @@
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["BookingService"] }],
   "observability": { "enabled": true },
   // Секрет WEBHOOK_SECRET задаётся отдельно: npx wrangler secret put WEBHOOK_SECRET
-  "vars": { "PUBLIC_URL": "https://online-booking.v-e67.workers.dev", "GOOGLE_CLIENT_ID": "" },
+  "vars": {
+    "PUBLIC_URL": "https://online-booking.v-e67.workers.dev",
+    "GOOGLE_CLIENT_ID": "330614163315-5q5q6nl965hrtifm6nf4e389fjt54i32.apps.googleusercontent.com",
+  },
 }
