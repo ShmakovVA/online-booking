@@ -226,6 +226,6 @@ test('[N8] экран администратора разделён перекл
   await openTab(page, 'Расписание');
   await page.getByRole('button', { name: 'Сохранить' }).click();
   await expect(box(page, 'Расписание').getByRole('status')).toHaveText('Расписание сохранено');
-  await page.mouse.wheel(0, 600);
+  await page.evaluate(() => globalThis.scrollTo(0, 600));
   await expect(switcher).toBeInViewport({ ratio: 1 }); // переключатель не уезжает
 });
