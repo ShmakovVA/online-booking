@@ -18,6 +18,7 @@ import {
   when,
 } from './dom.js';
 import { drawNav } from './nav.js';
+import { toast } from './toast.js';
 
 export async function calendar(me, slug) {
   let chosen = null;
@@ -156,6 +157,7 @@ export async function my(me) {
                     try {
                       await post(`/my/bookings/${b.id}/cancel`);
                       await my(me);
+                      toast('Запись отменена, место освобождено');
                     } catch (error_) {
                       error.textContent = error_.message;
                       e.target.disabled = false;

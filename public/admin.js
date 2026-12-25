@@ -16,6 +16,7 @@ import {
   when,
 } from './dom.js';
 import { tabbed } from './tabs.js';
+import { copyWhenReady, toast } from './toast.js';
 
 const DAYS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 const HOURS = Array.from({ length: 24 }, (_, index) => index);
@@ -68,10 +69,8 @@ export function home(me, phone) {
   );
 }
 
-function scheduleSection(c, reload, message = '') {
+function scheduleSection(c, reload) {
   const section = h('section');
-  const notice = h('p', { className: 'muted' }, message);
-  notice.setAttribute('role', 'status');
   const state = c.configured
     ? {
         days: new Set(c.days),
@@ -96,7 +95,6 @@ function scheduleSection(c, reload, message = '') {
   function draw() {
     section.replaceChildren(
       h('h2', {}, 'Расписание'),
-      notice,
       form(
         [
           h('div', { className: 'muted' }, 'Рабочие дни'),
@@ -154,15 +152,20 @@ function scheduleSection(c, reload, message = '') {
         ].filter(Boolean),
         c.configured ? 'Сохранить' : 'Сохранить и получить ссылку',
         async () => {
-          await api(`/admin/schedule?calendar=${c.slug}`, 'PUT', {
+          const saving = api(`/admin/schedule?calendar=${c.slug}`, 'PUT', {
             ...state,
             days: [...state.days],
             hours: [...state.hours],
             version: c.version,
           });
-          // После первой настройки показываем ссылку для клиентов, дальше остаёмся в расписании.
-          await reload(c.configured ? 'Расписание сохранено' : '');
+          // Ссылка начинает работать после первого сохранения, тогда же и копируем её.
+          const copying = !c.configured && copyWhenReady(clientLink(c), saving);
+          await saving;
+          const isCopied = await copying;
+          await reload();
           scrollTo(0, 0);
+          if (c.configured) toast('Расписание сохранено');
+          else toast(`Календарь готов. Ссылка для клиентов ${isCopied ? 'скопирована' : 'в разделе «Записи»'}`);
         },
       ),
     );
@@ -171,32 +174,24 @@ function scheduleSection(c, reload, message = '') {
   return section;
 }
 
+const clientLink = (c) => `${location.origin}/c/${c.slug}`;
+
 function shareSection(c) {
-  const link = `${location.origin}/c/${c.slug}`;
-  const input = h('input', { readOnly: true, value: link });
-  const copy = h(
-    'button',
-    {
-      type: 'button',
-      onclick: async () => {
-        try {
-          await navigator.clipboard.writeText(link);
-          copy.textContent = 'Скопировано';
-        } catch {
-          input.select();
-        }
-      },
-    },
-    'Скопировать',
-  );
+  const link = clientLink(c);
+  const copy = async () => {
+    const isCopied = await copyWhenReady(link);
+    toast(isCopied ? 'Ссылка для клиентов скопирована' : 'Не получилось скопировать. Нажмите на ссылку и удерживайте');
+  };
   return h(
     'section',
     { className: 'share' },
-    h('h2', {}, 'Ссылка для клиентов'),
-    h('label', {}, 'Отправьте её клиентам', input),
-    copy,
-    ' ',
-    h('a', { href: link, target: '_blank' }, 'Открыть'),
+    h(
+      'div',
+      {},
+      h('h2', {}, 'Ссылка для клиентов'),
+      h('a', { href: link, target: '_blank' }, link.replace(/^https?:\/\//, '')),
+    ),
+    h('button', { type: 'button', className: 'plain small', onclick: copy }, 'Скопировать'),
   );
 }
 
@@ -226,6 +221,7 @@ function bookingRow(b, c, refresh) {
             try {
               await post(`/admin/bookings/${b.id}/cancel?calendar=${c.slug}`);
               await refresh();
+              toast(`Запись отменена: ${b.firstName} ${b.lastName}`);
             } catch (error) {
               status.textContent = error.message;
               e.target.disabled = false;
@@ -243,13 +239,17 @@ function bookingRow(b, c, refresh) {
 function liveSections(c, initial, badge) {
   const list = h('div');
   const select = h('select', { name: 'startsAt', required: true });
-  const notice = h('p', { className: 'muted' });
-  notice.setAttribute('role', 'status');
   let shown = '';
+  let known = new Set(initial.bookings.map((b) => b.id));
   const show = ({ bookings, slots }) => {
     const next = JSON.stringify([bookings, slots]);
     if (next === shown) return;
     shown = next;
+    // О записях клиентов и коллег сообщаем, о своих администратор и так знает.
+    for (const b of bookings.filter(({ id }) => !known.has(id))) {
+      toast(`Новая запись: ${b.firstName} ${b.lastName}, ${when(b.startsAt, c.timezone)}`);
+    }
+    known = new Set(bookings.map((b) => b.id));
     badge.textContent = bookings.length > 0 ? String(bookings.length) : '';
     list.replaceChildren(
       ...(bookings.length > 0
@@ -283,20 +283,24 @@ function liveSections(c, initial, badge) {
     [h('label', {}, 'Дата и время', select), ...nameFields(), phoneField()],
     'Записать клиента',
     async (d) => {
-      notice.textContent = '';
       const element = select.form;
       try {
-        await post(`/admin/bookings?calendar=${c.slug}`, { ...d, startsAt: Number(d.startsAt) });
+        const { bookingId } = await post(`/admin/bookings?calendar=${c.slug}`, {
+          ...d,
+          startsAt: Number(d.startsAt),
+        });
+        known.add(bookingId);
       } finally {
         await refresh();
       } // и после отказа показываем свежие места
       element.reset();
-      notice.textContent = `Готово: ${d.firstName} ${d.lastName}, ${when(Number(d.startsAt), c.timezone)}`;
+      toast(`Клиент записан: ${d.firstName} ${d.lastName}, ${when(Number(d.startsAt), c.timezone)}`);
     },
   );
   return [
     h('section', {}, h('h2', {}, 'Предстоящие записи'), list),
-    h('section', {}, h('h2', {}, 'Записать клиента'), bookingForm, notice),
+    shareSection(c),
+    h('section', {}, h('h2', {}, 'Записать клиента'), bookingForm),
   ];
 }
 
@@ -328,6 +332,7 @@ function adminsSection(c, admins, reload) {
                 try {
                   await post(`/admin/admins/${a.id}/remove?calendar=${c.slug}`);
                   await reload();
+                  toast(`Доступ закрыт: ${a.firstName} ${a.lastName}`);
                 } catch (error_) {
                   error.textContent = error_.message;
                 }
@@ -348,6 +353,7 @@ function adminsSection(c, admins, reload) {
           form([...nameFields(), phoneField()], 'Добавить администратора', async (d) => {
             await post(`/admin/admins?calendar=${c.slug}`, d);
             await reload();
+            toast(`Администратор добавлен: ${d.firstName} ${d.lastName}`);
           }),
         ]
       : h('p', { className: 'muted' }, 'Состав администраторов меняет владелец.'),
@@ -366,6 +372,7 @@ function headingSection(me, calendars, current) {
     form([nameField], 'Создать календарь', async ({ businessName }) => {
       const { slug } = await post('/admin/calendars', { businessName, timezone: browserTz() });
       await openCalendar(me, slug);
+      toast(`Календарь «${businessName}» создан. Осталось сохранить расписание`);
     }),
   );
   const add = h('button', { type: 'button', className: 'plain small' }, 'Новый бизнес');
@@ -392,7 +399,7 @@ function openCalendar(me, slug) {
   return admin(me, slug);
 }
 
-export async function admin(me, slug = '', message = '') {
+export async function admin(me, slug = '') {
   if (!me.user) {
     return main.replaceChildren(
       loginBox(
@@ -411,16 +418,16 @@ export async function admin(me, slug = '', message = '') {
     return openCalendar(me, ''); // ссылка на календарь, к которому доступа больше нет
   }
   const { calendar: c, calendars, admins } = data;
-  const reload = (text) => admin(me, c.slug, text);
+  const reload = () => admin(me, c.slug);
   const heading = headingSection(me, calendars, c);
-  const schedule = scheduleSection(c, reload, message);
+  const schedule = scheduleSection(c, reload);
   if (!c.configured) {
     const hint = h('p', { className: 'muted' }, 'Проверьте расписание. После сохранения появится ссылка для клиентов.');
     return main.replaceChildren(...heading, hint, schedule);
   }
   const badge = h('span', { className: 'badge' });
   const [switcher, panels] = tabbed('Разделы календаря', [
-    { id: 'bookings', title: 'Записи', badge, content: [shareSection(c), ...liveSections(c, data, badge)] },
+    { id: 'bookings', title: 'Записи', badge, content: liveSections(c, data, badge) },
     { id: 'schedule', title: 'Расписание', content: [schedule] },
     { id: 'team', title: 'Команда', content: [adminsSection(c, admins, reload)] },
   ]);

@@ -5,10 +5,12 @@ import {
   box,
   confirmCode,
   expect,
+  expectToast,
   fillPerson,
   loginUi,
   logoutUi,
   makeCalendar,
+  openFromProfile,
   openTab,
   person,
   pickSlot,
@@ -178,7 +180,9 @@ test('[N7] шапка в одну строку при 320 точках, выхо
     expect((await page.locator('header').boundingBox()).height).toBeLessThanOrEqual(64);
     const exit = page.getByRole('button', { name: 'Выйти' });
     await expect(exit).toBeHidden();
+    await expect(page.locator('header').getByRole('link')).toHaveText(['Онлайн-запись']); // только знак
     await profile.click();
+    await expect(page.locator('.menu').getByRole('link', { name: 'Мои записи' })).toBeVisible();
     await expect(exit).toBeInViewport({ ratio: 1 });
     const button = await exit.boundingBox();
     const text = await page.locator('.account span').boundingBox();
@@ -209,7 +213,7 @@ test('[N8] экран администратора разделён перекл
   await expect(switcher.getByRole('link')).toHaveText(['Записи1', 'Расписание', 'Команда']);
 
   const visible = () => page.locator('main section:visible h2').allTextContents();
-  expect(await visible()).toEqual(['Ссылка для клиентов', 'Предстоящие записи', 'Записать клиента']);
+  expect(await visible()).toEqual(['Предстоящие записи', 'Ссылка для клиентов', 'Записать клиента']);
   await box(page, 'Записать клиента').getByLabel('Фамилия').fill('Черновик');
   await openTab(page, 'Расписание');
   expect(await visible()).toEqual(['Расписание']);
@@ -225,7 +229,17 @@ test('[N8] экран администратора разделён перекл
 
   await openTab(page, 'Расписание');
   await page.getByRole('button', { name: 'Сохранить' }).click();
-  await expect(box(page, 'Расписание').getByRole('status')).toHaveText('Расписание сохранено');
+  await expectToast(page, 'Расписание сохранено');
   await page.evaluate(() => globalThis.scrollTo(0, 600));
   await expect(switcher).toBeInViewport({ ratio: 1 }); // переключатель не уезжает
+});
+
+test('[N8] ссылка для клиентов занимает одну строку, знак ведёт администратора в календарь', async ({ page, app }) => {
+  const c = await makeCalendar(app.url);
+  await loginUi(page, c.owner.phone, '/admin');
+  expect((await page.locator('.share').boundingBox()).height).toBeLessThanOrEqual(96);
+  await openFromProfile(page, 'Мои записи');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Мои записи');
+  await page.locator('header').getByRole('link', { name: 'Онлайн-запись' }).click();
+  await expect(page).toHaveURL(/\/admin$/);
 });

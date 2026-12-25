@@ -1,4 +1,17 @@
-import { apiClient, box, expect, HOUR, loginUi, logoutUi, makeCalendar, openTab, person, test } from './helpers.js';
+import {
+  apiClient,
+  box,
+  clientLink,
+  expect,
+  expectToast,
+  HOUR,
+  loginUi,
+  logoutUi,
+  makeCalendar,
+  openTab,
+  person,
+  test,
+} from './helpers.js';
 
 const count = (results, status) => results.filter((r) => r.status === status).length;
 
@@ -161,7 +174,7 @@ test('[M1][M5] владелец добавляет администратора,
   await form.getByLabel('Фамилия').fill('Смирнов');
   await form.getByLabel('Телефон').fill(person().phone);
   await form.getByRole('button', { name: 'Записать клиента' }).click();
-  await expect(form.getByRole('status')).toContainText('Готово: Иван Смирнов');
+  await expectToast(page, 'Клиент записан: Иван Смирнов');
   const row = box(page, 'Предстоящие записи').locator('.row');
   await expect(row).toContainText('Записал администратор: Елена Орлова');
   page.once('dialog', (d) => d.accept());
@@ -189,12 +202,13 @@ test('[M2] два администратора с открытыми экран�
   await expect(box(page, 'Предстоящие записи')).toContainText('Быстрый Клиент');
 });
 
-test('[M6] запись коллеги появляется на экране без перезагрузки', async ({ page, app }) => {
+test('[M6][N9] запись коллеги появляется на экране без перезагрузки', async ({ page, app }) => {
   const c = await team(app.url, 1);
   await loginUi(page, c.owner.phone, '/admin');
   await expect(page.getByText('Пока никто не записался.')).toBeVisible();
   await adminBook(c.admins[1], c.startsAt, person('Новый', 'Клиент'));
   await expect(box(page, 'Предстоящие записи')).toContainText('Новый Клиент', { timeout: 8000 });
+  await expectToast(page, 'Новая запись: Новый Клиент');
 });
 
 test('[M4] устаревшее расписание не затирает правку коллеги', async ({ page, app }) => {
@@ -232,7 +246,7 @@ test('[M7] второй бизнес того же владельца: созд�
   await expect(title).toHaveText('Второй салон');
   await page.getByRole('button', { name: 'Сохранить и получить ссылку' }).click();
   await expect(page.getByText('Пока никто не записался.')).toBeVisible();
-  const second = await page.getByLabel('Отправьте её клиентам').inputValue();
+  const second = await clientLink(page).getAttribute('href');
   expect(second).not.toContain(c.slug);
   await page.reload();
   await expect(title).toHaveText('Второй салон'); // выбор пережил обновление

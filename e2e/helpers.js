@@ -273,3 +273,20 @@ export async function openTab(page, name) {
   await link.click();
   await expect(link).toHaveAttribute('aria-current', 'page');
 }
+
+/**
+Ссылка для клиентов на экране администратора.
+*/
+export const clientLink = (page) => page.locator('.share a');
+
+export async function expectToast(page, text) {
+  await expect(page.locator('.toast').filter({ hasText: text })).toBeVisible();
+}
+
+/**
+Пункт меню профиля.
+*/
+export async function openFromProfile(page, name) {
+  await page.getByRole('button', { name: 'Профиль' }).click();
+  await page.locator('.menu').getByRole('link', { name }).click();
+}

@@ -1,4 +1,4 @@
-import { bookUi, box, chip, expect, person, registerUi, test } from './helpers.js';
+import { bookUi, box, chip, clientLink, expect, person, registerUi, test } from './helpers.js';
 
 /**
 Сквозная история; при ARTIFACTS=1 сохраняет скриншоты в docs/artifacts.
@@ -17,7 +17,7 @@ test('[R7.2] демонстрационный сценарий целиком', 
   await page.getByLabel('Максимум участников').fill('2');
   await shot(page, '2-schedule');
   await page.getByRole('button', { name: 'Сохранить и получить ссылку' }).click();
-  const slug = (await page.getByLabel('Отправьте её клиентам').inputValue()).split('/c/', 2)[1];
+  const slug = (await clientLink(page).getAttribute('href')).split('/c/', 2)[1];
 
   const first = await visitor();
   const second = await visitor();

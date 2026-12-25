@@ -30,6 +30,12 @@ function profile(me) {
     me.user && me.google.email && h('div', { className: 'muted' }, phone),
     h(
       'div',
+      { className: 'links' },
+      h('a', { href: '/my' }, 'Мои записи'),
+      me.user && !me.isAdmin && h('a', { href: '/admin' }, 'Создать календарь'),
+    ),
+    h(
+      'div',
       { className: 'account' },
       h('span', { className: 'muted', title: me.google.email ?? '' }, me.google.email ?? phone),
       h('button', { type: 'button', className: 'plain exit', onclick: logout }, 'Выйти'),
@@ -44,16 +50,18 @@ function profile(me) {
   return [button, menu];
 }
 
+/**
+В шапке только знак и профиль. Знак ведёт на главный экран: администратора это его календарь.
+*/
 export function drawNav(me) {
+  const signedIn = me.user || me.google.email;
   nav.replaceChildren(
     h(
-      'b',
-      { className: 'brand' },
+      'a',
+      { className: 'brand', href: me.isAdmin ? '/admin' : '/' },
       h('span', { className: 'orbit' }),
-      h('span', { className: 'brand-name' }, 'Онлайн-запись'),
+      h('span', {}, 'Онлайн-запись'),
     ),
-    h('a', { href: me.user ? '/admin' : '/' }, me.isAdmin ? 'Календарь' : 'Для бизнеса'),
-    h('a', { href: '/my' }, 'Мои записи'),
-    ...(me.user || me.google.email ? profile(me) : []),
+    ...(signedIn ? profile(me) : [h('a', { href: '/my' }, 'Мои записи')]),
   );
 }

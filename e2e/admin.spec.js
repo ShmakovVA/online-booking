@@ -2,8 +2,10 @@ import {
   apiClient,
   box,
   chip,
+  clientLink,
   confirmCode,
   expect,
+  expectToast,
   fillPerson,
   loginUi,
   logoutUi,
@@ -15,7 +17,7 @@ import {
 } from './helpers.js';
 
 const save = (page) => page.getByRole('button', { name: /^Сохранить/ }).click();
-const link = (page) => page.getByLabel('Отправьте её клиентам');
+const link = clientLink;
 
 test('[R1.1][R1.3] регистрация: имя, фамилия, телефон, код 0000', async ({ page }) => {
   const p = person('Ольга', 'Петрова');
@@ -110,7 +112,7 @@ test('[R1.4] повторная регистрация того же номер�
   const c = await makeCalendar(app.url, {}, 'Исходное название');
   await registerUi(page, c.owner, 'Другое название');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Исходное название');
-  await expect(link(page)).toHaveValue(`${app.url}/c/${c.slug}`);
+  await expect(link(page)).toHaveAttribute('href', `${app.url}/c/${c.slug}`);
 });
 
 test('[R2.1][R2.2][R2.6] дни, часы и ссылка: клиент видит ровно то, что выбрано', async ({ page, app }) => {
@@ -123,7 +125,7 @@ test('[R2.1][R2.2][R2.6] дни, часы и ссылка: клиент види
   await chip(page, 'Время начала', '21:00').click();
   await page.getByLabel('Часовой пояс').selectOption('Europe/Moscow');
   await save(page);
-  const url = await link(page).inputValue();
+  const url = await link(page).getAttribute('href');
   expect(url).toMatch(/\/c\/[\w-]{8}$/);
 
   const { slots } = (await apiClient(app.url).get(`/api/calendars/${url.split('/c/', 2)[1]}`)).data;
@@ -184,11 +186,11 @@ test('[R2.6] кнопка копирования и ссылка ведут на
   if (browserName === 'chromium') {
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
     await page.getByRole('button', { name: 'Скопировать' }).click();
-    await expect(page.getByRole('button', { name: 'Скопировано' })).toBeVisible();
+    await expectToast(page, 'Ссылка для клиентов скопирована');
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`${app.url}/c/${c.slug}`);
   }
   const popup = page.waitForEvent('popup');
-  await page.getByRole('link', { name: 'Открыть' }).click();
+  await link(page).click();
   await expect((await popup).getByRole('heading', { level: 1 })).toHaveText('Студия');
 });
 
@@ -206,4 +208,36 @@ test('[R5.1] администратор видит записи клиентов
       return row.textContent();
     })
     .toContain('доставлен (HTTP 200)');
+});
+
+test('[R2.6][N9] после создания календаря ссылка сама попадает в буфер', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'чтение буфера в тестах разрешает только Chromium');
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await registerUi(page, person());
+  // неудачное сохранение буфер не трогает
+  await page.evaluate(() => navigator.clipboard.writeText('прежнее'));
+  await page.route('**/api/admin/schedule?*', (route) => route.abort(), { times: 1 });
+  await save(page);
+  await expect(box(page, 'Расписание').getByRole('alert')).toContainText('Нет связи');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('прежнее');
+  await save(page);
+  await expectToast(page, 'Календарь готов. Ссылка для клиентов скопирована');
+  const url = await link(page).getAttribute('href');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(url);
+  // дальнейшие сохранения буфер не трогают
+  await page.evaluate(() => navigator.clipboard.writeText('моё'));
+  await openTab(page, 'Расписание');
+  await save(page);
+  await expectToast(page, 'Расписание сохранено');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('моё');
+});
+
+test('[N9] без доступа к буферу календарь всё равно создаётся, уведомление подсказывает, где ссылка', async ({
+  page,
+}) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }));
+  await registerUi(page, person());
+  await save(page);
+  await expectToast(page, 'Ссылка для клиентов в разделе «Записи»');
+  await expect(link(page)).toBeVisible();
 });

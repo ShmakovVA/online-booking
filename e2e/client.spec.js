@@ -10,6 +10,7 @@ import {
   loginUi,
   logoutUi,
   makeCalendar,
+  openFromProfile,
   person,
   pickSlot,
   test,
@@ -173,13 +174,13 @@ test('[R1.4] клиент может стать администратором �
   const c = await makeCalendar(app.url);
   const p = person('Иван', 'Смирнов');
   await bookUi(page, c.slug, p, '12:00');
-  await page.getByRole('link', { name: 'Для бизнеса' }).click();
+  await openFromProfile(page, 'Создать календарь');
   await expect(page.getByLabel('Фамилия')).toHaveValue('Смирнов');
   await page.getByRole('button', { name: 'Продолжить' }).click();
   await confirmCode(page);
   await page.getByRole('button', { name: 'Сохранить и получить ссылку' }).click();
   await expect(box(page, 'Ссылка для клиентов')).toBeVisible();
-  await page.getByRole('link', { name: 'Мои записи' }).click();
+  await openFromProfile(page, 'Мои записи');
   await expect(box(page, 'Предстоящие').locator('.row')).toHaveCount(1);
 });
 
