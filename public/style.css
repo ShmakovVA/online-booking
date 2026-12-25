@@ -32,7 +32,10 @@ body {
   overflow-wrap: anywhere;
 }
 
-/* Небо: два слоя звёзд и край планеты. Двигаются только transform и opacity, без перерисовки страницы. */
+/*
+ * Небо неподвижно. Двигаются только маленькие элементы: отдельные звёзды и спутник.
+ * Движение целых слоёв замедляло браузеры без видеокарты в 3–5 раз.
+ */
 .sky {
   position: fixed;
   inset: 0;
@@ -44,7 +47,7 @@ body {
 
 .stars {
   position: absolute;
-  inset: 0 -400px -400px 0;
+  inset: 0;
   background-size: 400px 400px;
 }
 
@@ -117,15 +120,63 @@ body {
   margin: 8px 0 20px;
 }
 
+/* Живые звёзды и спутник: по несколько точек, поэтому почти ничего не стоят. */
+.star,
+.satellite {
+  position: absolute;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: var(--star);
+}
+
+.star:nth-of-type(3) {
+  top: 14%;
+  left: 12%;
+}
+
+.star:nth-of-type(4) {
+  top: 31%;
+  left: 88%;
+  background: var(--sun);
+}
+
+.star:nth-of-type(5) {
+  top: 55%;
+  left: 6%;
+  background: var(--ice);
+}
+
+.star:nth-of-type(6) {
+  top: 68%;
+  left: 94%;
+}
+
+.star:nth-of-type(7) {
+  top: 9%;
+  left: 63%;
+  background: var(--ice);
+}
+
+.satellite {
+  top: 22%;
+  left: -8px;
+  background: var(--ice);
+  opacity: 0;
+}
+
 @media (prefers-reduced-motion: no-preference) {
-  .stars.far {
-    animation: drift 260s linear infinite;
+  .star {
+    animation: twinkle 9s ease-in-out infinite;
   }
 
-  .stars.near {
-    animation:
-      drift 170s linear infinite,
-      twinkle 9s ease-in-out infinite;
+  .star:nth-of-type(even) {
+    animation-duration: 13s;
+    animation-delay: -5s;
+  }
+
+  .satellite {
+    animation: pass 80s linear infinite;
   }
 
   .orbit::after {
@@ -137,15 +188,21 @@ body {
   }
 }
 
-@keyframes drift {
+@keyframes pass {
+  from {
+    opacity: 0.9;
+    transform: translate(0, 0);
+  }
+
   to {
-    transform: translate3d(-400px, -400px, 0);
+    opacity: 0.9;
+    transform: translate(105vw, -18vh);
   }
 }
 
 @keyframes twinkle {
   50% {
-    opacity: 0.45;
+    opacity: 0.15;
   }
 }
 
