@@ -1,0 +1,6 @@
+{
+  "threshold": 3,
+  "path": ["src", "public", "worker", "scripts"],
+  "ignore": ["**/public.gen.js"],
+  "reporters": ["console"]
+}

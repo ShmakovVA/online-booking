@@ -1,0 +1,3 @@
+#!/bin/sh
+# Подключается командой npm install (скрипт prepare).
+npm run lint && npm test

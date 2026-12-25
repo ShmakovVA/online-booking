@@ -1,0 +1,13 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "online-booking",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "build": { "command": "node scripts/embed-public.mjs" },
+  "durable_objects": { "bindings": [{ "name": "BOOKING", "class_name": "BookingService" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["BookingService"] }],
+  "observability": { "enabled": true },
+  // Секрет WEBHOOK_SECRET задаётся отдельно: npx wrangler secret put WEBHOOK_SECRET
+  "vars": { "PUBLIC_URL": "https://online-booking.v-e67.workers.dev", "GOOGLE_CLIENT_ID": "" },
+}

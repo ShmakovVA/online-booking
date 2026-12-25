@@ -1,0 +1,85 @@
+import { spawn } from 'node:child_process';
+import { join } from 'node:path';
+
+import { startFakeGoogle } from './fake-google.js';
+import { apiClient, expect, person, SCHEDULE, startReceiver, tempDir, test } from './helpers.js';
+
+test.setTimeout(90_000);
+
+/**
+Проверяет сборку для Cloudflare в настоящей среде workerd, а не в Node.js.
+*/
+test('[C1][M2][R3.5] Worker: Google, запись, 40 параллельных запросов, отмена, webhook', async () => {
+  const dir = tempDir();
+  const google = await startFakeGoogle();
+  const receiver = await startReceiver();
+  receiver.reply = () => (receiver.got.length === 1 ? 500 : 200);
+  const port = 38_800 + test.info().workerIndex;
+  const url = `http://127.0.0.1:${port}`;
+  const variables = { ...google.env, PUBLIC_URL: url, WEBHOOK_SECRET: 'worker-secret', WEBHOOK_URL: receiver.url };
+  const proc = spawn(
+    'npx',
+    [
+      'wrangler',
+      'dev',
+      '--port',
+      String(port),
+      '--persist-to',
+      join(dir.path, 'state'),
+      ...Object.entries(variables).flatMap(([k, v]) => ['--var', `${k}:${v}`]),
+    ],
+    { detached: true, env: { ...process.env, WRANGLER_SEND_METRICS: 'false', CI: '1' } },
+  );
+  let log = '';
+  for (const s of [proc.stdout, proc.stderr]) {
+    s.on('data', (d) => {
+      log += d;
+    });
+  }
+  try {
+    await expect
+      .poll(
+        async () =>
+          fetch(`${url}/healthz`).then(
+            (r) => r.status,
+            () => log,
+          ),
+        { timeout: 60_000 },
+      )
+      .toBe(200);
+    expect(await (await fetch(url)).text()).toContain('Онлайн-запись');
+
+    const admin = apiClient(url);
+    expect((await admin.post('/api/auth/register', { ...person(), code: '0000' })).status).toBe(401);
+    expect((await google.signIn(admin)).status).toBe(303);
+    expect((await admin.post('/api/auth/register', { ...person(), code: '0000' })).status).toBe(200);
+    expect(
+      (await admin.put('/api/admin/schedule', { ...SCHEDULE, format: 'group', capacity: 3, version: 0 })).status,
+    ).toBe(200);
+    expect((await admin.put('/api/admin/schedule', { ...SCHEDULE, version: 0 })).status).toBe(409);
+    const { calendar, slots } = (await admin.get('/api/admin')).data;
+    const { startsAt } = slots.at(-1);
+
+    const res = await Promise.all(
+      Array.from({ length: 40 }, () => admin.post('/api/admin/bookings', { ...person(), startsAt })),
+    );
+    expect(res.filter((r) => r.status === 200)).toHaveLength(3);
+    expect(res.filter((r) => r.status === 409)).toHaveLength(37);
+
+    const { bookingId } = res.find((r) => r.status === 200).data;
+    expect((await admin.post(`/api/admin/bookings/${bookingId}/cancel`)).status).toBe(200);
+    expect((await apiClient(url).get(`/api/calendars/${calendar.slug}`)).data.slots.at(-1).free).toBe(1);
+
+    // первая доставка получила 500, повтор по будильнику доводит все события
+    await expect
+      .poll(async () => (await admin.get('/api/admin')).data.bookings.map((b) => b.webhookStatus), { timeout: 20_000 })
+      .toEqual(['delivered', 'delivered']);
+    expect(new Set(receiver.got.map((g) => g.headers['x-webhook-id'])).size).toBe(3);
+  } finally {
+    process.kill(-proc.pid, 'SIGTERM');
+    await new Promise((r) => proc.once('exit', r));
+    google.stop();
+    receiver.stop();
+    dir.remove();
+  }
+});

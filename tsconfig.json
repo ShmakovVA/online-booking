@@ -1,0 +1,17 @@
+{
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "strict": true,
+    "noImplicitAny": false,
+    "module": "nodenext",
+    "target": "es2024",
+    "lib": ["es2024", "dom", "dom.iterable", "dom.asynciterable", "esnext"],
+    "types": ["node"],
+    "skipLibCheck": true,
+    "useUnknownInCatchVariables": false,
+    "strictNullChecks": false
+  },
+  "include": ["src", "scripts"]
+}

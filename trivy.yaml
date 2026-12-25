@@ -1,0 +1,7 @@
+# Любая находка проваливает проверку. Исключения только через .trivyignore с объяснением.
+exit-code: 1
+severity: [UNKNOWN, LOW, MEDIUM, HIGH, CRITICAL]
+scan:
+  skip-dirs: [node_modules, .cache, .wrangler, test-results, playwright-report]
+pkg:
+  include-dev-deps: true

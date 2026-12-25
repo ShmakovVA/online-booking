@@ -1,0 +1,181 @@
+export const main = document.querySelector('#main');
+
+// Текст вставляется только как текстовые узлы, поэтому данные пользователей не могут стать разметкой.
+export function h(tag, properties = {}, ...children) {
+  const element = Object.assign(document.createElement(tag), properties);
+  element.append(...children.flat().filter((c) => ![null, undefined, false].includes(c)));
+  return element;
+}
+
+export async function api(path, method = 'GET', body) {
+  let res;
+  try {
+    res = await fetch('/api' + path, {
+      method,
+      headers: body && { 'content-type': 'application/json' },
+      body: body && JSON.stringify(body),
+    });
+  } catch {
+    throw new Error('Нет связи с сервером. Попробуйте ещё раз');
+  }
+  const data = await res.json();
+  if (!res.ok) throw Object.assign(new Error(data.error), { status: res.status });
+  return data;
+}
+
+export const post = (path, body = {}) => api(path, 'POST', body);
+export const browserTz = () => new Intl.DateTimeFormat().resolvedOptions().timeZone;
+export const fmt = (ms, timeZone, options) => new Intl.DateTimeFormat('ru-RU', { timeZone, ...options }).format(ms);
+export const dayKey = (ms, tz) => fmt(ms, tz, { year: 'numeric', month: '2-digit', day: '2-digit' });
+export const time = (ms, tz) => fmt(ms, tz, { hour: '2-digit', minute: '2-digit' });
+export const when = (ms, tz) => `${fmt(ms, tz, { weekday: 'short', day: 'numeric', month: 'long' })}, ${time(ms, tz)}`;
+
+export const field = (label, properties) => h('label', {}, label, h('input', properties));
+export const nameFields = (me) => [
+  field('Имя', {
+    name: 'firstName',
+    required: true,
+    maxLength: 60,
+    autocomplete: 'given-name',
+    value: me?.firstName ?? '',
+  }),
+  field('Фамилия', {
+    name: 'lastName',
+    required: true,
+    maxLength: 60,
+    autocomplete: 'family-name',
+    value: me?.lastName ?? '',
+  }),
+];
+export const phoneField = (me) =>
+  field('Телефон', {
+    name: 'phone',
+    type: 'tel',
+    required: true,
+    autocomplete: 'tel',
+    placeholder: '+7 900 123-45-67',
+    value: me?.phone ?? '',
+  });
+
+export function form(fields, buttonText, onSubmit) {
+  const error = h('p', { className: 'error' });
+  error.setAttribute('role', 'alert');
+  const button = h('button', {}, buttonText);
+  return h(
+    'form',
+    {
+      onsubmit: async (e) => {
+        e.preventDefault();
+        error.textContent = '';
+        button.disabled = true;
+        try {
+          await onSubmit(Object.fromEntries(new FormData(e.target)));
+        } catch (error_) {
+          error.textContent = error_.message;
+        } finally {
+          button.disabled = false;
+        }
+      },
+    },
+    fields,
+    button,
+    error,
+  );
+}
+
+/**
+Шаг подтверждения телефона: заменяет содержимое box формой с кодом.
+*/
+export async function confirmPhone(box, data, onCode, back) {
+  const { phone } = await post('/auth/code', { phone: data.phone });
+  box.replaceChildren(
+    h('h2', {}, 'Подтвердите телефон'),
+    h('p', { className: 'muted' }, `Номер ${phone}. Тестовый код: 0000`),
+    form(
+      [
+        field('Код', {
+          name: 'code',
+          required: true,
+          inputMode: 'numeric',
+          autocomplete: 'one-time-code',
+          maxLength: 4,
+        }),
+      ],
+      'Подтвердить',
+      ({ code }) => onCode({ ...data, code }),
+    ),
+    h('button', { type: 'button', className: 'link', onclick: back }, 'Изменить данные'),
+  );
+  box.querySelector('input').focus();
+}
+
+/**
+Перерисовка создаёт новые кнопки; возвращаем фокус на ту же позицию, чтобы работала клавиатура.
+*/
+export function keepFocus(render) {
+  const group = document.activeElement?.closest('[role=group]');
+  const index = group ? [...group.children].indexOf(document.activeElement) : -1;
+  render();
+  if (index >= 0) {
+    document.querySelector(`[role=group][aria-label="${CSS.escape(group.ariaLabel)}"]`)?.children[index]?.focus();
+  }
+}
+
+/**
+Если сервис требует Google, а входа ещё не было, вместо формы показываем кнопку входа.
+*/
+export function googleGate(me) {
+  return !me.google.required || me.google.email
+    ? null
+    : h(
+        'section',
+        {},
+        h('h2', {}, 'Вход через Google'),
+        h('p', { className: 'muted' }, 'Он защищает ваш номер телефона и записи от посторонних.'),
+        h(
+          'a',
+          { className: 'button', href: `/auth/google?next=${encodeURIComponent(location.pathname)}` },
+          'Войти через Google',
+        ),
+      );
+}
+
+export function loginBox(me, done) {
+  const gate = googleGate(me);
+  if (gate) return gate;
+  const box = h('section');
+  const start = (data) =>
+    box.replaceChildren(
+      h('h2', {}, 'Вход'),
+      form([phoneField(data)], 'Получить код', (d) =>
+        confirmPhone(
+          box,
+          d,
+          async (x) => done(await post('/auth/login', x)),
+          () => start(d),
+        ),
+      ),
+    );
+  start();
+  return box;
+}
+
+export function chips(groupLabel, items, isOn, onClick) {
+  const group = h(
+    'div',
+    { className: 'chips' },
+    items.map(({ value, label, note, disabled }) => {
+      const b = h(
+        'button',
+        { type: 'button', disabled: Boolean(disabled), onclick: () => onClick(value) },
+        label,
+        note && h('small', {}, note),
+      );
+      b.setAttribute('aria-pressed', String(isOn(value)));
+      return b;
+    }),
+  );
+  group.setAttribute('role', 'group');
+  group.setAttribute('aria-label', groupLabel);
+  return group;
+}

@@ -1,0 +1,69 @@
+import assert from 'node:assert/strict';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { test } from 'node:test';
+
+const read = (file) => readFileSync(file, 'utf8');
+const tests = ['e2e', 'test']
+  .flatMap((dir) => readdirSync(dir).map((f) => `${dir}/${f}`))
+  .filter((f) => /\.(?:spec|test)\.js$/.test(f));
+const spec = [...read('docs/SPEC.md').matchAll(/^- \*\*([A-Z]\d(?:\.\d)?)\*\*/gm)].map((m) => m[1]);
+const rows = new Map(
+  [...read('docs/IMPLEMENTATION.md').matchAll(/^\| ([A-Z]\d(?:\.\d)?) +\| (.+?) \| (.+?) \|$/gm)].map((m) => [
+    m[1],
+    { code: m[2], check: m[3] },
+  ]),
+);
+
+test('[Q3] у каждого требования есть код, проверка и тест с его номером', () => {
+  assert.ok(spec.length > 40);
+  assert.deepEqual(new Set(rows.keys()), new Set(spec));
+  assert.equal(new Set(spec).size, spec.length, 'номера требований не повторяются');
+  for (const [id, { code, check }] of rows) {
+    for (const [, file] of `${code} ${check}`.matchAll(/`([\w./-]+)`/g)) {
+      assert.ok(existsSync(file), `${id}: нет ${file}`);
+    }
+    for (const [, file] of check.matchAll(/`([\w./-]+\.(?:spec|test)\.js)`/g)) {
+      assert.ok(read(file).includes(`[${id}]`), `${id}: в ${file} нет теста с этим номером`);
+    }
+  }
+});
+
+test('[Q3] тесты ссылаются только на существующие требования', () => {
+  for (const file of tests) {
+    const titles = read(file)
+      .split(/\b(?:test|isolated)\(\s*[`']/)
+      .slice(1);
+    for (const title of titles) {
+      const tags = /^(?:\[[^\]]+\])+/.exec(title)?.[0] ?? '';
+      for (const [, id] of tags.matchAll(/\[([^\]]+)\]/g)) assert.ok(spec.includes(id), `${file}: ${id}`);
+    }
+  }
+});
+
+test('[Q3] ссылки в документах ведут на существующие файлы', () => {
+  const docs = [
+    'README.md',
+    'AGENTS.md',
+    ...readdirSync('docs')
+      .filter((f) => f.endsWith('.md'))
+      .map((f) => `docs/${f}`),
+  ];
+  for (const doc of docs) {
+    const links = read(doc)
+      .split('](')
+      .slice(1)
+      .map((rest) => rest.split(')', 1)[0]);
+    for (const link of links.filter((l) => !/^(?:https?:|#)/.test(l))) {
+      assert.ok(existsSync(path.join(path.dirname(doc), link)), `${doc}: ${link}`);
+    }
+  }
+});
+
+test('[R6.1][R7.1][R7.3][R7.4] нет зависимостей для работы, README описывает запуск, ИИ и время', () => {
+  const pkg = JSON.parse(read('package.json'));
+  assert.equal(pkg.dependencies, undefined);
+  const readme = read('README.md');
+  for (const text of ['npm start', '0000', 'Claude', 'затраченное время']) assert.ok(readme.includes(text), text);
+  for (const [, script] of readme.matchAll(/`npm run ([\w:]+)`/g)) assert.ok(pkg.scripts[script], script);
+});

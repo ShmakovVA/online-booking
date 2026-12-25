@@ -1,0 +1,10 @@
+node_modules/
+data/
+*.db*
+.env
+test-results/
+playwright-report/
+worker/public.gen.js
+.wrangler/
+.dev.vars
+.cache/

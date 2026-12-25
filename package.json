@@ -1,0 +1,61 @@
+{
+  "name": "online-booking-prototype",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning src/server.js",
+    "prepare": "git config core.hooksPath .githooks || true",
+    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js",
+    "test:e2e": "playwright test",
+    "artifacts": "ARTIFACTS=1 playwright test",
+    "format": "prettier --write . && eslint --fix . && stylelint --fix public/*.css && markdownlint-cli2 --fix",
+    "lint": "npm run lint:format && npm run lint:js && npm run lint:types && npm run lint:css && npm run lint:html && npm run lint:md && npm run lint:unused && npm run lint:dup && npm run lint:docker && npm run lint:ci",
+    "lint:format": "prettier --check .",
+    "lint:js": "eslint --max-warnings 0 .",
+    "lint:types": "tsc",
+    "lint:css": "stylelint public/*.css",
+    "lint:html": "html-validate public/index.html",
+    "lint:md": "markdownlint-cli2",
+    "lint:unused": "node scripts/embed-public.mjs && knip",
+    "lint:dup": "jscpd",
+    "lint:docker": "node scripts/tool.mjs hadolint Dockerfile",
+    "lint:ci": "node scripts/tool.mjs actionlint",
+    "trivy": "node scripts/tool.mjs trivy fs --config trivy.yaml --scanners vuln,misconfig,secret .",
+    "trivy:config": "node scripts/tool.mjs trivy fs --config trivy.yaml --scanners misconfig,secret --skip-check-update .",
+    "trivy:image": "docker build -t online-booking:local . && node scripts/tool.mjs trivy image --config trivy.yaml online-booking:local",
+    "check": "npm run lint && npm test && npm run test:e2e && npm run trivy",
+    "deploy": "wrangler deploy",
+    "container:check": "./scripts/container-check.sh"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.10.0",
+    "@eslint/js": "^10.0.1",
+    "@playwright/test": "1.63.0",
+    "@types/node": "^26.6.12",
+    "eslint": "^10.17.0",
+    "eslint-plugin-n": "^18.6.0",
+    "eslint-plugin-playwright": "^2.12.3",
+    "eslint-plugin-regexp": "^3.3.3",
+    "eslint-plugin-security": "^4.2.1",
+    "eslint-plugin-simple-import-sort": "^14.0.0",
+    "eslint-plugin-sonarjs": "^4.2.3",
+    "eslint-plugin-unicorn": "^81.0.2",
+    "globals": "^17.15.1",
+    "html-validate": "^11.30.0",
+    "jscpd": "^5.4.4",
+    "knip": "^6.58.0",
+    "markdownlint-cli2": "^0.25.0",
+    "prettier": "^3.10.3",
+    "stylelint": "^18.3.0",
+    "stylelint-config-standard": "^41.1.0",
+    "typescript": "~5.9.3",
+    "wrangler": "^4.177.0"
+  },
+  "overrides": {
+    "katex": ">=0.18.2"
+  }
+}

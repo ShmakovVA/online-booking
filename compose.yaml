@@ -1,0 +1,29 @@
+# Запуск: WEBHOOK_SECRET=$(openssl rand -hex 32) docker compose up --build
+services:
+  booking:
+    build: .
+    image: online-booking:local
+    ports:
+      # Наружу сервис должен смотреть только через обратный прокси с HTTPS.
+      - '127.0.0.1:3000:3000'
+    environment:
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:3000}
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:?задайте WEBHOOK_SECRET}
+      WEBHOOK_URL: ${WEBHOOK_URL:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+    volumes:
+      - data:/app/data
+    user: '65532:65532'
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    pids_limit: 64
+    mem_limit: 256m
+    cpus: 1
+    init: true
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: '3' }
+volumes:
+  data:

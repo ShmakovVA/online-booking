@@ -1,0 +1,4 @@
+{
+  "entry": ["src/healthcheck.js", "public/app.js", "e2e/*.spec.js"],
+  "project": ["src/**/*.js", "public/**/*.js", "worker/**/*.js", "scripts/**/*.mjs", "e2e/**/*.js", "test/**/*.js"]
+}

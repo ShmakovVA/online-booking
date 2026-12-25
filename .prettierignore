@@ -1,0 +1,8 @@
+node_modules/
+package-lock.json
+worker/public.gen.js
+docs/artifacts/
+playwright-report/
+test-results/
+.wrangler/
+.cache/
