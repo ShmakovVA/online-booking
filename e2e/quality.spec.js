@@ -151,6 +151,8 @@ test('[N6] анимация спокойная и отключается сис�
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.goto('/');
   await expect(box(page, 'Вход')).toBeVisible();
+  const logo = page.locator('header .orbit');
+  expect(await logo.evaluate((el) => [el.offsetWidth, el.offsetHeight])).toEqual([28, 28]);
   const animations = await running();
   expect(animations.length).toBeGreaterThan(0);
   const technical = new Set(['offset', 'computedOffset', 'easing', 'composite', 'transform', 'opacity']);

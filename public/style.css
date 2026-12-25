@@ -42,7 +42,7 @@ body {
   inset: 0;
   z-index: -1;
   overflow: hidden;
-  background: var(--void) url('/stars.svg');
+  background: var(--void) url('/stars.svg') 40px 62px;
   pointer-events: none;
 }
 
@@ -65,6 +65,40 @@ body {
   translate: -50% 0;
 }
 
+/* Знак: спутник на орбите. */
+.orbit {
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border: 1.5px solid var(--edge);
+  border-radius: 50%;
+}
+
+.orbit::before {
+  position: absolute;
+  inset: 32%;
+  border-radius: 50%;
+  background: var(--sun);
+  content: '';
+}
+
+.orbit::after {
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  background: radial-gradient(circle 3.5px at 50% 4px, var(--ice) 92%, transparent);
+  content: '';
+}
+
+.orbit.big {
+  display: block;
+  width: 84px;
+  height: 84px;
+  margin: 8px 0 20px;
+}
+
 /* Живые звёзды и спутник: по несколько точек, поэтому почти ничего не стоят. */
 .star,
 .satellite {
@@ -76,8 +110,8 @@ body {
 }
 
 .star:nth-of-type(1) {
-  top: 14%;
-  left: 12%;
+  top: 26%;
+  left: 3%;
 }
 
 .star:nth-of-type(2) {
