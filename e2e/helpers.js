@@ -14,7 +14,7 @@ const TZ = 'Europe/Moscow';
 
 const listen = (server) => new Promise((r) => server.listen(0, '127.0.0.1', () => r(server.address().port)));
 
-async function freePort() {
+export async function freePort() {
   const s = createServer();
   const port = await listen(s);
   await new Promise((r) => s.close(r));

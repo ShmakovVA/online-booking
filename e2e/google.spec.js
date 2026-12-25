@@ -39,7 +39,7 @@ test('[G1] вход через Google в браузере, затем регис
     client_id: CLIENT_ID,
     response_type: 'id_token',
     response_mode: 'form_post',
-    scope: 'openid email',
+    scope: 'openid email profile',
     redirect_uri: `${secured.url}/auth/google/callback`,
   });
   await page.getByRole('button', { name: 'Профиль' }).click();
@@ -158,4 +158,46 @@ test('[G6] подсказка с номером не видна другому �
   const other = apiClient(secured.url);
   await secured.google.signIn(other);
   expect((await other.get('/api/me')).data.google.phone).toBeNull();
+});
+
+const PICTURE = 'https://lh3.googleusercontent.com/a/photo=s96-c';
+const PIXEL = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+  'base64',
+);
+
+for (const loads of [true, false]) {
+  test(`[G7] фото из Google в шапке: ${loads ? 'показано' : 'не загрузилось, осталась буква'}`, async ({
+    page,
+    secured,
+    browserName,
+  }) => {
+    test.skip(browserName === 'webkit', 'WebKit не принимает Secure-cookie на http://localhost');
+    await page.route('https://lh3.googleusercontent.com/**', (route) =>
+      loads ? route.fulfill({ contentType: 'image/png', body: PIXEL }) : route.abort(),
+    );
+    secured.google.account = { sub: 'g-1', email: 'anna@example.com', picture: PICTURE };
+    await page.goto(secured.url);
+    await page.getByRole('link', { name: 'Войти через Google' }).click();
+    await page.getByRole('button', { name: /Продолжить/ }).click();
+    const profile = page.getByRole('button', { name: 'Профиль' });
+    await expect(profile).toHaveText('A');
+    if (loads) await expect.poll(() => profile.locator('img').evaluate((el) => el.naturalWidth)).toBe(1);
+    else await expect(profile.locator('img')).toHaveCount(0);
+  });
+}
+
+test('[G7] фото принимается только с серверов Google', async ({ secured }) => {
+  const signIn = async (picture) => {
+    const client = apiClient(secured.url);
+    await secured.google.signIn(client, { claims: { picture } });
+    return (await client.get('/api/me')).data.google.picture;
+  };
+  expect(await signIn(PICTURE)).toBe(PICTURE);
+  const foreign = [
+    'https://evil.example/a.png',
+    'https://lh3.googleusercontent.com.evil.example/a',
+    PICTURE.replace('https:', 'http:'),
+  ];
+  for (const bad of [...foreign, 5, undefined]) expect(await signIn(bad), String(bad)).toBeNull();
 });

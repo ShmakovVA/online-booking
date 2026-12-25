@@ -9,6 +9,7 @@ import { after, before, test } from 'node:test';
 import { createApp } from '../src/app.js';
 import { normalizePhone } from '../src/auth.js';
 import { openDb as openDatabase } from '../src/db.js';
+import { migrate } from '../src/schema.js';
 import { generateSlots } from '../src/time.js';
 import { deliverDue, validSignature } from '../src/webhook.js';
 
@@ -162,7 +163,7 @@ test('webhook подписан и повторяется после ошибки
 
 test('два процесса на одной БД: 40 одновременных запросов на 5 мест', { timeout: 30_000 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'booking-'));
-  const ports = [38_411, 38_412];
+  const ports = [18_411, 18_412];
   const procs = [];
   try {
     for (const port of ports) {
@@ -198,4 +199,18 @@ test('два процесса на одной БД: 40 одновременны�
     );
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('[N4] база прежней версии обновляется без потери данных, незнакомая отклоняется', () => {
+  const old = openDatabase(':memory:');
+  old.exec("ALTER TABLE google_sessions DROP COLUMN picture; UPDATE meta SET value = '3'");
+  old.exec("INSERT INTO google_sessions VALUES ('hash', 'sub', 'anna@example.com', 1)");
+  migrate(old);
+  migrate(old); // повторный запуск безопасен
+  const row = { token_hash: 'hash', sub: 'sub', email: 'anna@example.com', expires_at: 1, picture: null };
+  assert.deepEqual({ ...old.prepare('SELECT * FROM google_sessions').get() }, row);
+  assert.equal(old.prepare("SELECT value FROM meta WHERE key = 'schema'").get().value, '4');
+  old.exec("UPDATE meta SET value = '99'");
+  assert.throws(() => migrate(old), /другой версией/);
+  old.close();
 });

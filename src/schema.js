@@ -26,7 +26,8 @@ CREATE TABLE IF NOT EXISTS google_sessions (
   token_hash TEXT PRIMARY KEY,
   sub TEXT NOT NULL,
   email TEXT NOT NULL,
-  expires_at INTEGER NOT NULL
+  expires_at INTEGER NOT NULL,
+  picture TEXT
 );
 -- Календарь администратора. Один человек (телефон) может быть и администратором, и клиентом.
 CREATE TABLE IF NOT EXISTS calendars (
@@ -81,17 +82,32 @@ CREATE TABLE IF NOT EXISTS webhook_events (
 CREATE INDEX IF NOT EXISTS ix_events_due ON webhook_events(status, next_attempt_at);
 `;
 
-const VERSION = '3';
+const VERSION = '4';
 
 /**
-Создаёт таблицы и не даёт запустить сервис на базе другой версии. @param {Db} db
+Как перевести базу предыдущей версии на следующую без потери данных.
+*/
+const UPGRADES = {
+  3: 'ALTER TABLE google_sessions ADD COLUMN picture TEXT',
+};
+
+/**
+Создаёт таблицы, обновляет базу прежней версии и не запускает сервис на незнакомой.
+@param {Db} db
 */
 export function migrate(db) {
   db.transaction(() => {
     const has = (name) => db.prepare("SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = ?").get(name);
-    const version = has('meta') && db.prepare("SELECT value FROM meta WHERE key = 'schema'").get()?.value;
-    if (has('calendars') && version !== VERSION) {
-      throw new Error('База создана другой версией прототипа. Удалите её и запустите сервис снова.');
+    const readVersion = () => db.prepare("SELECT value FROM meta WHERE key = 'schema'").get()?.value;
+    if (has('calendars')) {
+      let version = has('meta') && readVersion();
+      while (version !== VERSION) {
+        const upgrade = UPGRADES[version];
+        if (!upgrade) throw new Error('База создана другой версией прототипа. Удалите её и запустите сервис снова.');
+        db.exec(upgrade);
+        version = String(Number(version) + 1);
+        db.prepare("UPDATE meta SET value = ? WHERE key = 'schema'").run(version);
+      }
     }
     db.exec(SCHEMA);
     db.prepare("INSERT INTO meta VALUES ('schema', ?) ON CONFLICT DO NOTHING").run(VERSION);

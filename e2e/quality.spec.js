@@ -179,6 +179,11 @@ test('[N7] шапка в одну строку при 320 точках, выхо
     await expect(exit).toBeHidden();
     await profile.click();
     await expect(exit).toBeInViewport({ ratio: 1 });
+    const button = await exit.boundingBox();
+    const text = await page.locator('.account span').boundingBox();
+    expect(button.height).toBeLessThanOrEqual(36);
+    expect(button.width).toBeLessThanOrEqual(90);
+    expect(Math.abs(button.y + button.height / 2 - text.y - text.height / 2)).toBeLessThanOrEqual(2);
     await page.keyboard.press('Escape');
     await expect(exit).toBeHidden();
     await logoutUi(page);

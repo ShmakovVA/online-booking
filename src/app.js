@@ -11,7 +11,8 @@ const MAX_BODY = 64 * 1024;
 const SECURITY_HEADERS = {
   'x-content-type-options': 'nosniff',
   'referrer-policy': 'same-origin',
-  'content-security-policy': "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'",
+  'content-security-policy':
+    "default-src 'self'; img-src 'self' https://*.googleusercontent.com; base-uri 'none'; object-src 'none'; frame-ancestors 'none'",
   'permissions-policy': 'camera=(), microphone=(), geolocation=()',
 };
 
@@ -110,7 +111,12 @@ export function createApp(db, { webhookSecret, secureCookie = false, onMockWebho
       ({ user, googleUser }) => ({
         user: publicUser(user),
         isAdmin: Boolean(user && isAdmin(user)),
-        google: { required: google.required, email: googleUser?.email ?? null, phone: google.lastPhone(googleUser) },
+        google: {
+          required: google.required,
+          email: googleUser?.email ?? null,
+          picture: googleUser?.picture ?? null,
+          phone: google.lastPhone(googleUser),
+        },
       }),
     ],
 

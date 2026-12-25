@@ -22,6 +22,7 @@
 | [Мобильный режим](plans/12-mobile.md)                             | N2, N7     | нет      |
 | [Lighthouse](plans/13-lighthouse.md)                              | Q4         | нет      |
 | [Подсказки при входе](plans/14-login-hints.md)                    | R1.5, G6   | нет      |
+| [Фото и меню профиля](plans/15-profile-photo.md)                  | G7, N7     | нет      |
 
 ## Приоритеты
 

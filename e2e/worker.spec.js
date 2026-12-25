@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 
 import { startFakeGoogle } from './fake-google.js';
-import { apiClient, expect, person, SCHEDULE, startReceiver, tempDir, test } from './helpers.js';
+import { apiClient, expect, freePort, person, SCHEDULE, startReceiver, tempDir, test } from './helpers.js';
 
 test.setTimeout(90_000);
 
@@ -14,7 +14,7 @@ test('[C1][M2][R3.5] Worker: Google, запись, 40 параллельных �
   const google = await startFakeGoogle();
   const receiver = await startReceiver();
   receiver.reply = () => (receiver.got.length === 1 ? 500 : 200);
-  const port = 38_800 + test.info().workerIndex;
+  const port = await freePort();
   const url = `http://127.0.0.1:${port}`;
   const variables = { ...google.env, PUBLIC_URL: url, WEBHOOK_SECRET: 'worker-secret', WEBHOOK_URL: receiver.url };
   const proc = spawn(
@@ -24,6 +24,8 @@ test('[C1][M2][R3.5] Worker: Google, запись, 40 параллельных �
       'dev',
       '--port',
       String(port),
+      '--inspector-port',
+      String(await freePort()),
       '--persist-to',
       join(dir.path, 'state'),
       ...Object.entries(variables).flatMap(([k, v]) => ['--var', `${k}:${v}`]),
@@ -76,8 +78,12 @@ test('[C1][M2][R3.5] Worker: Google, запись, 40 параллельных �
       .toEqual(['delivered', 'delivered']);
     expect(new Set(receiver.got.map((g) => g.headers['x-webhook-id'])).size).toBe(3);
   } finally {
-    process.kill(-proc.pid, 'SIGTERM');
-    await new Promise((r) => proc.once('exit', r));
+    if (proc.exitCode === null) {
+      process.kill(-proc.pid, 'SIGTERM');
+      await new Promise((r) => proc.once('exit', r));
+    } else {
+      console.error(`wrangler завершился сам, код ${proc.exitCode}:\n${log}`);
+    }
     google.stop();
     receiver.stop();
     dir.remove();

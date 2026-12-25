@@ -16,6 +16,11 @@ const ISSUERS = new Set(['https://accounts.google.com', 'accounts.google.com']);
 const FLOW_SECONDS = 600;
 // eslint-disable-next-line security/detect-unsafe-regex -- один необязательный блок без вложенных повторов
 const safeNext = (path) => (/^\/(?:admin|my|c\/[\w-]+)?$/.test(path ?? '') ? path : '/');
+/**
+Фото принимаем только с серверов Google: этот же адрес разрешён в CSP.
+*/
+const safePicture = (url) =>
+  typeof url === 'string' && /^https:\/\/[\w-]+\.googleusercontent\.com\//.test(url) ? url : null;
 const decode = (part) => JSON.parse(Buffer.from(part, 'base64url').toString('utf8'));
 
 /**
@@ -65,7 +70,7 @@ export function createGoogle(db, config = { required: false, publicUrl: '' }) {
       claims.email_verified === true &&
       typeof claims.sub === 'string';
     if (!valid) throw fail();
-    return { sub: claims.sub, email: claims.email };
+    return { sub: claims.sub, email: claims.email, picture: safePicture(claims.picture) };
   }
 
   // Google возвращает пользователя межсайтовым POST, поэтому этой cookie нужен SameSite=None.
@@ -85,7 +90,7 @@ export function createGoogle(db, config = { required: false, publicUrl: '' }) {
         redirect_uri: redirectUri,
         response_type: 'id_token',
         response_mode: 'form_post',
-        scope: 'openid email',
+        scope: 'openid email profile',
         prompt: 'select_account',
         nonce,
         state: nonce,
@@ -103,10 +108,16 @@ export function createGoogle(db, config = { required: false, publicUrl: '' }) {
     async callback(form, request, now) {
       const [nonce, next] = (parseCookies(request).gflow ?? '').split('.', 2);
       if (!nonce || form.get('state') !== nonce) throw new HttpError(401, 'Вход через Google устарел. Начните снова');
-      const { sub, email } = await verifyToken(form.get('id_token'), nonce, now);
+      const { sub, email, picture } = await verifyToken(form.get('id_token'), nonce, now);
       const token = randomBytes(32).toString('base64url');
       db.prepare('DELETE FROM google_sessions WHERE expires_at < ?').run(now);
-      db.prepare('INSERT INTO google_sessions VALUES (?,?,?,?)').run(sha(token), sub, email, now + SESSION_MS);
+      db.prepare('INSERT INTO google_sessions VALUES (?,?,?,?,?)').run(
+        sha(token),
+        sub,
+        email,
+        now + SESSION_MS,
+        picture,
+      );
       const response = new Response(null, {
         status: 303,
         headers: { location: safeNext(Buffer.from(next ?? '', 'base64url').toString()), 'cache-control': 'no-store' },
@@ -119,7 +130,7 @@ export function createGoogle(db, config = { required: false, publicUrl: '' }) {
     session: (token, now) =>
       token
         ? db
-            .prepare('SELECT sub, email FROM google_sessions WHERE token_hash = ? AND expires_at > ?')
+            .prepare('SELECT sub, email, picture FROM google_sessions WHERE token_hash = ? AND expires_at > ?')
             .get(sha(token), now)
         : undefined,
 
