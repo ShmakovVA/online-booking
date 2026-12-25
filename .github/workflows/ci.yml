@@ -67,5 +67,3 @@ jobs:
         with: { node-version: 24 }
       - run: npm run container:check
       - run: npm run trivy:image
-      - name: Дайджесты базовых образов
-        run: docker buildx imagetools inspect gcr.io/distroless/nodejs24-debian13:nonroot && docker buildx imagetools inspect node:24-alpine | head -5

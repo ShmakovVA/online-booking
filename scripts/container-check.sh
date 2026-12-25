@@ -20,7 +20,7 @@ inspect() { docker inspect --format "$1" "$id"; }
 [ "$(inspect '{{.HostConfig.ReadonlyRootfs}}')" = 'true' ] || fail 'корневая файловая система доступна для записи'
 [ "$(inspect '{{.HostConfig.CapDrop}}')" = '[ALL]' ] || fail 'capabilities не сброшены'
 docker exec "$id" sh -c true 2>/dev/null && fail 'в образе есть оболочка'
-node='/nodejs/bin/node'
+node='/usr/local/bin/node'
 docker exec "$id" "$node" -e 'require("fs").writeFileSync("/app/src/x","")' 2>/dev/null && fail 'код можно изменить'
 grep_caps=$(docker exec "$id" "$node" -p 'require("fs").readFileSync("/proc/self/status","utf8").match(/CapEff:\s+(\w+)/)[1]')
 [ "$grep_caps" = '0000000000000000' ] || fail "остались capabilities: $grep_caps"

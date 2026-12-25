@@ -26,7 +26,7 @@
     "lint:ci": "node scripts/tool.mjs actionlint",
     "trivy": "node scripts/tool.mjs trivy fs --config trivy.yaml --scanners vuln,misconfig,secret .",
     "trivy:config": "node scripts/tool.mjs trivy fs --config trivy.yaml --scanners misconfig,secret --skip-check-update .",
-    "trivy:image": "docker build -t online-booking:local . && node scripts/tool.mjs trivy image --config trivy.yaml online-booking:local",
+    "trivy:image": "docker build -t online-booking:local . && ./scripts/trivy-image.sh",
     "check": "npm run lint && npm test && npm run test:e2e && npm run trivy",
     "deploy": "wrangler deploy",
     "container:check": "./scripts/container-check.sh"

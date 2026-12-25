@@ -33,6 +33,8 @@ export async function startFakeGoogle() {
         JSON.stringify({ keys: [{ ...pair.publicKey.export({ format: 'jwk' }), kid: 'k1', alg: 'RS256' }] }),
       );
     }
+    // Firefox сам запрашивает /favicon.ico: это не вход
+    if (url.pathname !== '/auth') return res.writeHead(404).end();
     const q = url.searchParams;
     google.lastRequest = Object.fromEntries(q);
     res.setHeader('content-type', 'text/html; charset=utf-8');
