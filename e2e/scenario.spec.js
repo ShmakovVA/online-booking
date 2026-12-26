@@ -17,6 +17,7 @@ import {
 
 /** Сквозная история из задания; при ARTIFACTS=1 сохраняет снимки экрана в docs/artifacts. */
 test('[R7.2][UF-1101] демонстрационный сценарий целиком', async ({ page, browser, app }, info) => {
+  test.setTimeout(90_000); // весь путь из задания, три человека и снимки экрана: в WebKit на CI обычно 25 секунд
   const shot = async (p, name) => {
     if (!process.env.ARTIFACTS) return;
     await expect(p.locator('.toast')).toHaveCount(0, { timeout: 10_000 });
