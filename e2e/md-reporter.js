@@ -8,7 +8,7 @@ export default class MdReporter {
       test.parent.project().name,
       test.title
         .replaceAll('|', '/')
-        .replaceAll(/\[([\w.]+)\]/g, '$1 ')
+        .replaceAll(/\[([\w.-]+)\]/g, '$1 ')
         .replaceAll('  ', ' '),
       result.status,
       result.duration,

@@ -22,7 +22,7 @@ import {
 const done = (page) => expect(page.getByRole('heading', { name: 'Зал забронирован' })).toBeVisible();
 const evening = [{ days: [1, 2, 3, 4, 5, 6, 7], from: 1080, to: 1320, price: 2000 }];
 
-test('[R4.2] залы, цены и свободное время видны без входа, время в поясе бизнеса', async ({ page, app }) => {
+test('[R4.2][UF-601] залы, цены и свободное время видны без входа, время в поясе бизнеса', async ({ page, app }) => {
   const c = await makeStudio(app.url, { rules: evening }); // Москва, а браузер настроен на Бангкок
   await c.admin.post('/api/admin/rooms', { ...ROOM, name: 'Лофт', price: 2500 });
   await c.adminBook(12, { minutes: 120 });
@@ -40,12 +40,12 @@ test('[R4.2] залы, цены и свободное время видны бе
   await expect(page.getByText('Europe/Moscow')).toBeVisible();
 });
 
-test('[R4.1] неизвестная ссылка показывает понятную ошибку', async ({ page }) => {
+test('[R4.1][UF-617] неизвестная ссылка показывает понятную ошибку', async ({ page }) => {
   await page.goto('/c/net-takoy');
   await expect(page.getByText('Страница не найдена')).toBeVisible();
 });
 
-test('[R4.3][R4.4][R3.4] бронь: дата, зал, начало, длительность, цена, данные, код', async ({ page, app }) => {
+test('[R4.3][R4.4][R3.4][UF-603] бронь: дата, зал, начало, длительность, цена, данные, код', async ({ page, app }) => {
   const c = await makeStudio(app.url, { rules: evening });
   await pickSlot(page, c, '17:00');
   await chip(page, 'Длительность', '2,5 ч').click();
@@ -59,7 +59,7 @@ test('[R4.3][R4.4][R3.4] бронь: дата, зал, начало, длите�
   expect((await c.bookings())[0]).toMatchObject({ price: 4000, status: 'new', firstName: 'Иван' });
 });
 
-test('[R4.3] до выбора времени формы нет, смена даты сбрасывает время', async ({ page, app }) => {
+test('[R4.3][UF-604] до выбора времени формы нет, смена даты сбрасывает время', async ({ page, app }) => {
   const c = await makeStudio(app.url);
   await page.goto(`/c/${c.slug}`);
   await expect(page.getByLabel('Фамилия')).toHaveCount(0);
@@ -70,7 +70,7 @@ test('[R4.3] до выбора времени формы нет, смена да
 });
 
 for (const label of ['Имя', 'Фамилия', 'Телефон']) {
-  test(`[R4.3] бронь без поля «${label}» невозможна`, async ({ page, app }) => {
+  test(`[R4.3][UF-605] бронь без поля «${label}» невозможна`, async ({ page, app }) => {
     const c = await makeStudio(app.url);
     await pickSlot(page, c);
     await fillPerson(page, person());
@@ -81,7 +81,7 @@ for (const label of ['Имя', 'Фамилия', 'Телефон']) {
   });
 }
 
-test('[R4.4] с неверным кодом бронь не создаётся', async ({ page, app }) => {
+test('[R4.4][UF-606] с неверным кодом бронь не создаётся', async ({ page, app }) => {
   const c = await makeStudio(app.url);
   await pickSlot(page, c);
   await fillPerson(page, person());
@@ -93,7 +93,7 @@ test('[R4.4] с неверным кодом бронь не создаётся',
   await done(page);
 });
 
-test('[R3.3][R6.1] скидка за длительность и промокод видны до брони', async ({ page, app }) => {
+test('[R3.3][R6.1][UF-609] скидка за длительность и промокод видны до брони', async ({ page, app }) => {
   const c = await makeStudio(app.url, { discounts: [{ minutes: 180, percent: 10 }] });
   await c.admin.post('/api/admin/promos', { code: 'ДРУГ', percent: 50 });
   await pickSlot(page, c);
@@ -111,7 +111,7 @@ test('[R3.3][R6.1] скидка за длительность и промоко�
   await expect(page.getByLabel('Фамилия')).toBeVisible();
 });
 
-test('[R2.6] время заняли, пока клиент заполнял форму: ошибка и свежее расписание', async ({ page, app }) => {
+test('[R2.6][UF-610] время заняли, пока клиент заполнял форму: ошибка и свежее расписание', async ({ page, app }) => {
   const c = await makeStudio(app.url);
   await pickSlot(page, c);
   await fillPerson(page, person());
@@ -123,7 +123,7 @@ test('[R2.6] время заняли, пока клиент заполнял ф�
   await expect(chip(page, 'Начало', '12:00')).toHaveCount(0);
 });
 
-test('[R3.5] цена выросла, пока клиент заполнял форму: бронь не создаётся, новая цена на экране', async ({
+test('[R3.5][UF-611] цена выросла, пока клиент заполнял форму: бронь не создаётся, новая цена на экране', async ({
   page,
   app,
 }) => {
@@ -140,7 +140,7 @@ test('[R3.5] цена выросла, пока клиент заполнял ф�
   expect(await c.isFree()).toBe(true);
 });
 
-test('[R2.6] двойной щелчок создаёт одну бронь', async ({ page, app }) => {
+test('[R2.6][UF-612] двойной щелчок создаёт одну бронь', async ({ page, app }) => {
   const c = await makeStudio(app.url);
   await pickSlot(page, c);
   await fillPerson(page, person());
@@ -151,7 +151,7 @@ test('[R2.6] двойной щелчок создаёт одну бронь', as
   expect(await c.bookings()).toHaveLength(1);
 });
 
-test('[R4.5][R4.4] брони в разных компаниях в одном кабинете, вторая без кода', async ({ page, app }) => {
+test('[R4.5][R4.4][UF-620] брони в разных компаниях в одном кабинете, вторая без кода', async ({ page, app }) => {
   const a = await makeStudio(app.url, { location: 'Арбат, 10' }, 'Танцы');
   const b = await makeStudio(app.url, {}, 'Йога');
   await bookUi(page, a, person('Иван', 'Смирнов'), '12:00');
@@ -167,7 +167,7 @@ test('[R4.5][R4.4] брони в разных компаниях в одном �
   await expect(page.locator('.row').filter({ hasText: 'Йога' })).toContainText('ждёт подтверждения');
 });
 
-test('[R4.5][R2.7] отмена: бронь уходит в историю, время снова доступно другому', async ({ page, app }) => {
+test('[R4.5][R2.7][UF-621] отмена: бронь уходит в историю, время снова доступно другому', async ({ page, app }) => {
   const c = await makeStudio(app.url);
   const p = person();
   await apiClient(app.url).book(c.slug, c.slot(12), p);
@@ -186,7 +186,7 @@ test('[R4.5][R2.7] отмена: бронь уходит в историю, вр
   await done(page);
 });
 
-test('[R4.5] у прошедшей брони нет кнопки отмены', async ({ page, app }) => {
+test('[R4.5][UF-622] у прошедшей брони нет кнопки отмены', async ({ page, app }) => {
   const c = await makeStudio(app.url);
   const p = person();
   const { bookingId } = (await apiClient(app.url).book(c.slug, c.slot(12), p)).data;
@@ -197,7 +197,7 @@ test('[R4.5] у прошедшей брони нет кнопки отмены',
   await expect(page.getByRole('button', { name: 'Отменить' })).toHaveCount(0);
 });
 
-test('[R1.6] клиент может стать администратором с тем же телефоном', async ({ page, app }) => {
+test('[R1.6][UF-112] клиент может стать администратором с тем же телефоном', async ({ page, app }) => {
   const c = await makeStudio(app.url);
   await bookUi(page, c, person('Иван', 'Смирнов'), '12:00');
   await done(page);
@@ -212,7 +212,10 @@ test('[R1.6] клиент может стать администратором �
   await expect(box(page, 'Предстоящие').locator('.row')).toHaveCount(1);
 });
 
-test('[R4.5] администратору объяснено, что его клиенты в календаре, а не в «Моих бронях»', async ({ page, app }) => {
+test('[R4.5][UF-626] администратору объяснено, что его клиенты в календаре, а не в «Моих бронях»', async ({
+  page,
+  app,
+}) => {
   const c = await makeStudio(app.url);
   await c.adminBook(12, person('Иван', 'Смирнов'));
   await loginUi(page, c.owner.phone, '/my');
@@ -222,7 +225,7 @@ test('[R4.5] администратору объяснено, что его кл
   await expect(page.locator('.block')).toContainText('Иван Смирнов');
 });
 
-test('[R6.5] клиент выбирает адрес и видит только его залы', async ({ page, app }) => {
+test('[R6.5][UF-613] клиент выбирает адрес и видит только его залы', async ({ page, app }) => {
   const c = await makeStudio(app.url, { location: 'Арбат, 10' });
   await c.admin.post('/api/admin/rooms', { ...ROOM, name: 'Лофт', location: 'Тверская, 1' });
   await page.goto(`/c/${c.slug}`);

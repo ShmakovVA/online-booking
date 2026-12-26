@@ -20,6 +20,9 @@ import { firstRoom, roomsPanel } from './rooms.js';
 import { tabbed } from './tabs.js';
 import { toast } from './toast.js';
 
+let onHistory;
+let shownSlug = '';
+
 export function home(me, phone) {
   const gate = googleGate(me);
   const box = h('section');
@@ -182,6 +185,17 @@ function headingSection(me, list, current) {
   return [h('h1', { className: 'unseen' }, current.name), select, creation];
 }
 
+/** «Назад» и «Вперёд» возвращают прежний бизнес, а переходы между разделами экран не перерисовывают. */
+function followHistory(me) {
+  removeEventListener('popstate', onHistory);
+  onHistory = () => {
+    const wanted = new URLSearchParams(location.search).get('business') ?? '';
+    if (wanted !== shownSlug) admin(me, wanted);
+  };
+  shownSlug = new URLSearchParams(location.search).get('business') ?? '';
+  addEventListener('popstate', onHistory);
+}
+
 /** Выбранный бизнес хранится в адресе, чтобы пережить обновление страницы. */
 function openBusiness(me, slug) {
   history.pushState(null, '', `/admin?business=${slug}`);
@@ -206,6 +220,7 @@ export async function admin(me, slug = '') {
     if (!slug || error.status !== 403) throw error;
     return openBusiness(me, ''); // ссылка на бизнес, к которому доступа больше нет
   }
+  followHistory(me);
   const { business: b, businesses, rooms, admins, promos, day } = data;
   const reload = () => admin(me, b.slug);
   const heading = headingSection(me, businesses, b);

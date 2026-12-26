@@ -31,6 +31,8 @@ for (const event of ['pointerdown', 'keydown', 'visibilitychange']) {
 }
 let refreshTimer;
 
+/** Отбор по адресу выключен. Пустая строка занята: это залы без адреса. */
+const ALL = '*';
 const STATUS = {
   new: 'ждёт подтверждения',
   confirmed: 'подтверждена',
@@ -191,7 +193,7 @@ function openBooking(b, rooms, item, refresh) {
     });
     actions.replaceChildren(
       form([...slot.nodes, slot.price], 'Перенести', async () => {
-        await post(url('move'), { ...slot.value(), version });
+        await post(url('move'), { ...slot.value(), version, expectedTotal: slot.quote()?.total });
         dialog.close();
         toast('Бронь перенесена');
         await refresh();
@@ -321,7 +323,7 @@ function shareSection(b) {
 export function planner(b, rooms, initial, badge) {
   let day = initial;
   let shown = '';
-  let place = '';
+  let place = ALL;
   let refreshedAt = Date.now();
   const known = new Set();
   const remember = (d) => {
@@ -344,7 +346,7 @@ export function planner(b, rooms, initial, badge) {
     shown = view;
     badge.textContent = next.waiting.length > 0 ? String(next.waiting.length) : '';
     const visible = rooms.filter(
-      (r) => (!place || r.location === place) && (r.active || next.bookings.some((x) => x.roomId === r.id)),
+      (r) => (place === ALL || r.location === place) && (r.active || next.bookings.some((x) => x.roomId === r.id)),
     );
     date.querySelector('input').value = next.date;
     title.textContent = when(next.from + DAY_MIN * 30_000, b.timezone)
@@ -405,8 +407,8 @@ export function planner(b, rooms, initial, badge) {
           show(day);
         },
       },
-      [['', 'Все адреса'], ...places.map((l) => [l, l || 'Без адреса'])],
-      '',
+      [[ALL, 'Все адреса'], ...places.map((l) => [l, l || 'Без адреса'])],
+      ALL,
     );
   const bar = h(
     'div',
@@ -418,7 +420,12 @@ export function planner(b, rooms, initial, badge) {
     filter,
     h(
       'button',
-      { type: 'button', className: 'small tool main-tool', onclick: () => open.create({ date: day.date }) },
+      {
+        type: 'button',
+        className: 'small tool main-tool',
+        disabled: usable.length === 0, // все залы закрыты для бронирования
+        onclick: () => open.create({ date: day.date }),
+      },
       'Забронировать',
     ),
   );

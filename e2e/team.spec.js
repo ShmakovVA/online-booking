@@ -33,7 +33,7 @@ async function team(url, n, room) {
 test.describe('API', () => {
   test.beforeEach(({}, info) => test.skip(info.project.name !== 'desktop', 'не зависит от браузера'));
 
-  test('[M1][R2.4] администратор бронирует для клиента, клиент видит бронь после входа', async ({ app }) => {
+  test('[M1][R2.4][UF-519] администратор бронирует для клиента, клиент видит бронь после входа', async ({ app }) => {
     const c = await team(app.url, 1);
     const p = person('Иван', 'Смирнов');
     expect((await c.adminBook(12, p, c.admins[1])).status).toBe(200);
@@ -45,13 +45,15 @@ test.describe('API', () => {
     await expect.poll(() => app.receiver.forPhone(p.phone)[0]?.event.source).toBe('admin');
   });
 
-  test('[M2][R2.6] 5 администраторов одновременно вносят 40 броней на одно время: проходит одна', async ({ app }) => {
+  test('[M2][R2.6][UF-707] 5 администраторов одновременно вносят 40 броней на одно время: проходит одна', async ({
+    app,
+  }) => {
     const c = await team(app.url, 4);
     const res = await Promise.all(Array.from({ length: 40 }, (_, i) => c.adminBook(12, {}, c.admins[i % 5])));
     expect([count(res, 200), count(res, 409)]).toEqual([1, 39]);
   });
 
-  test('[M2][R2.6] администраторы и клиенты вместе: 60 броней на 6 часов, ровно 6', async ({ app }) => {
+  test('[M2][R2.6][UF-708] администраторы и клиенты вместе: 60 броней на 6 часов, ровно 6', async ({ app }) => {
     const c = await team(app.url, 2);
     const res = await Promise.all(
       Array.from({ length: 60 }, (_, i) =>
@@ -64,7 +66,7 @@ test.describe('API', () => {
     expect(await c.bookings()).toHaveLength(6);
   });
 
-  test('[M3][A2] разные бизнесы не мешают друг другу в одно и то же время', async ({ app }) => {
+  test('[M3][A2][UF-710] разные бизнесы не мешают друг другу в одно и то же время', async ({ app }) => {
     const studios = await Promise.all(Array.from({ length: 6 }, () => makeStudio(app.url)));
     const p = person(); // один и тот же клиент у всех шести
     const res = await Promise.all(studios.map((c) => c.adminBook(12, p)));
@@ -72,7 +74,7 @@ test.describe('API', () => {
     for (const c of studios) expect(await c.bookings()).toHaveLength(1);
   });
 
-  test('[M4] одновременное сохранение зала: правки не теряются молча', async ({ app }) => {
+  test('[M4][UF-410] одновременное сохранение зала: правки не теряются молча', async ({ app }) => {
     const c = await team(app.url, 3);
     const [room] = (await c.state()).rooms;
     const url = `/api/admin/rooms/${c.roomId}`;
@@ -83,7 +85,7 @@ test.describe('API', () => {
     expect((await c.admin.put(url, { ...room, version: undefined })).status).toBe(409);
   });
 
-  test('[M5] права: владелец, администратор, доступ пропадает сразу', async ({ app }) => {
+  test('[M5][UF-308] права: владелец, администратор, доступ пропадает сразу', async ({ app }) => {
     const c = await team(app.url, 1);
     const [owner, helper] = c.admins;
     const { admins } = await c.state();
@@ -97,7 +99,9 @@ test.describe('API', () => {
     expect((await c.adminBook(12, {}, helper)).status).toBe(403);
   });
 
-  test('[M5] телефон, внесённый администратором, не раскрывает и не подменяет имя владельца', async ({ app }) => {
+  test('[M5][UF-309] телефон, внесённый администратором, не раскрывает и не подменяет имя владельца', async ({
+    app,
+  }) => {
     const c = await makeStudio(app.url);
     const register = async (p) => {
       const session = apiClient(app.url);
@@ -117,7 +121,7 @@ test.describe('API', () => {
     expect((await self.get('/api/me')).data.user.firstName).toBe('Верное');
   });
 
-  test('[M1] бронь администратором проверяет данные и расписание', async ({ app }) => {
+  test('[M1][UF-518] бронь администратором проверяет данные и расписание', async ({ app }) => {
     const c = await makeStudio(app.url);
     expect((await c.adminBook(12, { phone: '1' })).status).toBe(400);
     expect((await c.adminBook(12, { lastName: '' })).status).toBe(400);
@@ -126,7 +130,7 @@ test.describe('API', () => {
   });
 });
 
-test('[M1][M5] владелец добавляет администратора, тот входит и бронирует', async ({ page, app }) => {
+test('[M1][M5][UF-305] владелец добавляет администратора, тот входит и бронирует', async ({ page, app }) => {
   const c = await makeStudio(app.url, {}, 'Общая студия');
   const helper = person('Елена', 'Орлова');
   await loginUi(page, c.owner.phone, '/admin');
@@ -153,7 +157,7 @@ test('[M1][M5] владелец добавляет администратора,
   await expect(page.getByText('Состав администраторов меняет владелец.')).toBeVisible();
 });
 
-test('[M2] два администратора с открытыми экранами: второй получает отказ и свежее расписание', async ({
+test('[M2][UF-522] два администратора с открытыми экранами: второй получает отказ и свежее расписание', async ({
   page,
   app,
 }) => {
@@ -176,7 +180,7 @@ test('[M2] два администратора с открытыми экран�
   await expect(block(page, 'Быстрый Клиент')).toBeVisible();
 });
 
-test('[M6][N9] бронь коллеги появляется на экране без перезагрузки', async ({ page, app }) => {
+test('[M6][N9][UF-520] бронь коллеги появляется на экране без перезагрузки', async ({ page, app }) => {
   const c = await team(app.url, 1);
   await loginUi(page, c.owner.phone, '/admin');
   await openDay(page, c.date);
@@ -185,7 +189,7 @@ test('[M6][N9] бронь коллеги появляется на экране 
   await expectToast(page, 'Новая бронь: Зал 1, Новый Клиент');
 });
 
-test('[M4] устаревшая форма зала не затирает правку коллеги', async ({ page, app }) => {
+test('[M4][UF-411] устаревшая форма зала не затирает правку коллеги', async ({ page, app }) => {
   const c = await team(app.url, 1);
   await loginUi(page, c.owner.phone, '/admin');
   await openTab(page, 'Залы');
@@ -196,7 +200,7 @@ test('[M4] устаревшая форма зала не затирает пра
   expect((await c.state()).rooms[0].price).toBe(5555);
 });
 
-test('[M5] администратор двух бизнесов переключается между ними', async ({ page, app }) => {
+test('[M5][UF-310] администратор двух бизнесов переключается между ними', async ({ page, app }) => {
   const own = await makeStudio(app.url, {}, 'Моя студия');
   const shared = await makeStudio(app.url, {}, 'Студия коллеги');
   await shared.admin.post('/api/admin/admins', own.owner);
@@ -206,7 +210,7 @@ test('[M5] администратор двух бизнесов переключ
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Студия коллеги');
 });
 
-test('[M7] второй бизнес того же владельца: создать, настроить, переключиться, обновить страницу', async ({
+test('[M7][UF-302] второй бизнес того же владельца: создать, настроить, переключиться, обновить страницу', async ({
   page,
   app,
 }) => {
@@ -237,7 +241,7 @@ test('[M7] второй бизнес того же владельца: созд�
   await expect(title).toHaveText('Первая студия'); // чужой бизнес в адресе не ломает экран
 });
 
-test('[M7] новый бизнес: права, название и предел', async ({ app }) => {
+test('[M7][UF-304] новый бизнес: права, название и предел', async ({ app }) => {
   const c = await makeStudio(app.url);
   const create = (session, name) => session.post('/api/admin/businesses', { name });
   expect((await create(apiClient(app.url), 'Х')).status).toBe(401);

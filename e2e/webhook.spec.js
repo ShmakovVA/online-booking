@@ -57,7 +57,7 @@ const isolated = test.extend({
   },
 });
 
-test('[R5.1] событие содержит всё о брони и верную подпись', async ({ app }) => {
+test('[R5.1][UF-901] событие содержит всё о брони и верную подпись', async ({ app }) => {
   const c = await makeStudio(app.url, { location: 'Тверская, 1' }, 'Танцы');
   const p = person('Иван', 'Смирнов');
   const slot = c.slot(12, { minutes: 90, comment: 'Нужна колонка' });
@@ -92,7 +92,7 @@ test('[R5.1] событие содержит всё о брони и верну�
   expect(headers['x-webhook-signature']).toBe(signature(body, headers['x-webhook-timestamp'], secret));
 });
 
-test('[R5.1] создание, изменение и отмена приходят по порядку, отказ событий не создаёт', async ({ app }) => {
+test('[R5.1][UF-902] создание, изменение и отмена приходят по порядку, отказ событий не создаёт', async ({ app }) => {
   const c = await makeStudio(app.url);
   const [id] = (await c.adminBook(12)).data.bookingIds;
   expect((await c.adminBook(12)).status).toBe(409);
@@ -110,7 +110,7 @@ test('[R5.1] создание, изменение и отмена приходя
   expect(ofBusiness).toHaveLength(4);
 });
 
-test('[R5.2][R5.3] внешняя система меняет статус и оплату, затем отменяет: время свободно', async ({ app }) => {
+test('[R5.2][R5.3][UF-903] внешняя система меняет статус и оплату, затем отменяет: время свободно', async ({ app }) => {
   const c = await makeStudio(app.url);
   const { bookingId } = (await apiClient(app.url).book(c.slug, c.slot(12))).data;
   const crm = await outside(app.url, c);
@@ -127,7 +127,7 @@ test('[R5.2][R5.3] внешняя система меняет статус и о
   expect(app.receiver.forBooking(bookingId).map((g) => g.event.source)).toEqual(['client', 'external', 'external']);
 });
 
-test('[R5.5] повтор события: тот же ответ, никаких изменений, одно исходящее событие', async ({ app }) => {
+test('[R5.5][UF-904] повтор события: тот же ответ, никаких изменений, одно исходящее событие', async ({ app }) => {
   const c = await makeStudio(app.url);
   const { bookingId } = (await apiClient(app.url).book(c.slug, c.slot(12))).data;
   const crm = await outside(app.url, c);
@@ -147,7 +147,7 @@ test('[R5.5] повтор события: тот же ответ, никаких
   expect((await c.admin.get('/api/admin/integration')).data.inbound[0]).toMatchObject({ repeats: 10, httpStatus: 200 });
 });
 
-test('[R5.4] подделка, просрочка, чужой бизнес и мусор отклоняются без следа', async ({ app }) => {
+test('[R5.4][UF-905] подделка, просрочка, чужой бизнес и мусор отклоняются без следа', async ({ app }) => {
   const c = await makeStudio(app.url);
   const other = await makeStudio(app.url);
   const { bookingId } = (await apiClient(app.url).book(c.slug, c.slot(12))).data;
@@ -171,7 +171,7 @@ test('[R5.4] подделка, просрочка, чужой бизнес и м
   expect((await crm.send(event)).status).toBe(200); // подделка не сожгла id
 });
 
-test('[R5.4] отказ по правилам хранится, устаревшая версия не проходит', async ({ app }) => {
+test('[R5.4][UF-906] отказ по правилам хранится, устаревшая версия не проходит', async ({ app }) => {
   const c = await makeStudio(app.url);
   const { bookingId } = (await apiClient(app.url).book(c.slug, c.slot(12))).data;
   const crm = await outside(app.url, c);
@@ -190,7 +190,7 @@ test('[R5.4] отказ по правилам хранится, устаревш
   expect((await c.bookings())[0]).toMatchObject({ status: 'confirmed', paymentStatus: 'unpaid', version: 2 });
 });
 
-test('[R5.7][R5.5] API: ключ, залы, список, создание без дублей', async ({ app }) => {
+test('[R5.7][R5.5][UF-908] API: ключ, залы, список, создание без дублей', async ({ app }) => {
   const c = await makeStudio(app.url);
   const other = await makeStudio(app.url);
   const { key } = (await c.admin.post('/api/admin/integration/key')).data;
@@ -235,7 +235,7 @@ test('[R5.7][R5.5] API: ключ, залы, список, создание бе�
   expect((await call('GET', '/rooms', undefined, next)).status).toBe(200);
 });
 
-test('[R5.7][N3] ключи видит только владелец, свой адрес проверяется', async ({ app }) => {
+test('[R5.7][N3][UF-915] ключи видит только владелец, свой адрес проверяется', async ({ app }) => {
   const c = await makeStudio(app.url);
   const p = person();
   await c.admin.post('/api/admin/admins', p);
@@ -273,7 +273,7 @@ test('[R5.7][N3] ключи видит только владелец, свой �
   }
 });
 
-test('[R5.6] без внешнего адреса работает встроенная имитация в обе стороны', async () => {
+test('[R5.6][UF-911] без внешнего адреса работает встроенная имитация в обе стороны', async () => {
   const dir = tempDir();
   const server = await startServer({ dbPath: join(dir.path, 'x.db') });
   try {
@@ -301,7 +301,7 @@ test('[R5.6] без внешнего адреса работает встрое�
   }
 });
 
-isolated('[R5.4][N4] временный сбой: повторы с тем же id, следующие события ждут очереди', async ({ own }) => {
+isolated('[R5.4][N4][UF-916] временный сбой: повторы с тем же id, следующие события ждут очереди', async ({ own }) => {
   own.receiver.reply = () => (own.receiver.got.length < 3 ? 503 : 200);
   const c = await makeStudio(own.server.url);
   const [id] = (await c.adminBook(12)).data.bookingIds;
@@ -317,7 +317,7 @@ isolated('[R5.4][N4] временный сбой: повторы с тем же 
   expect(lastEvent(own.db, id).payload).toBe(''); // после доставки копия личных данных не хранится
 });
 
-isolated('[R5.4][N4] постоянный сбой: 8 попыток, статус failed, бронь сохранена', async ({ own }) => {
+isolated('[R5.4][N4][UF-917] постоянный сбой: 8 попыток, статус failed, бронь сохранена', async ({ own }) => {
   own.receiver.reply = () => 500;
   const c = await makeStudio(own.server.url);
   const [id] = (await c.adminBook(12)).data.bookingIds;
@@ -327,7 +327,7 @@ isolated('[R5.4][N4] постоянный сбой: 8 попыток, стату
   expect(await c.isFree()).toBe(false);
 });
 
-isolated('[N4] зависшая внешняя система не задерживает клиента, через 5 секунд повтор', async ({ own }) => {
+isolated('[N4][UF-918] зависшая внешняя система не задерживает клиента, через 5 секунд повтор', async ({ own }) => {
   own.receiver.reply = () => (own.receiver.got.length === 1 ? 'hang' : 200);
   const c = await makeStudio(own.server.url);
   const started = Date.now();
@@ -337,7 +337,7 @@ isolated('[N4] зависшая внешняя система не задерж�
   expect(lastEvent(own.db, data.bookingId).attempts).toBe(2);
 });
 
-isolated('[N4] событие, не отправленное до падения сервиса, уходит после запуска', async ({ own }) => {
+isolated('[N4][UF-920] событие, не отправленное до падения сервиса, уходит после запуска', async ({ own }) => {
   await own.server.stop();
   own.server = await startServer({
     dbPath: own.dbPath,

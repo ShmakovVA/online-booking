@@ -27,6 +27,7 @@ import { addDays, momentOf, STEP_MIN, STEP_MS } from './time.js';
 import { toast } from './toast.js';
 
 const QUICK_DAYS = 7;
+const ALL = '*'; // пустая строка занята: это залы без адреса
 const NOON = 720;
 
 /** Свободные отрезки зала: «10:00–14:00, 16:00–22:00». */
@@ -52,7 +53,7 @@ const range = (from, to, step) => Array.from({ length: Math.floor((to - from) / 
 /** Страница бронирования: дата, зал, начало, длительность, цена, контакты. */
 export async function booking(visitor, slug) {
   let me = visitor;
-  const state = { date: '', location: '', roomId: 0, startsAt: 0, minutes: 0, promo: '' };
+  const state = { date: '', location: ALL, roomId: 0, startsAt: 0, minutes: 0, promo: '' };
   let page;
   let quote;
 
@@ -96,7 +97,7 @@ export async function booking(visitor, slug) {
 
   const roomSection = () => {
     const locations = [...new Set(page.rooms.map((r) => r.location))].toSorted((a, b) => a.localeCompare(b));
-    const shown = page.rooms.filter((r) => !state.location || r.location === state.location);
+    const shown = page.rooms.filter((r) => state.location === ALL || r.location === state.location);
     const card = (r) => {
       const free = freeText(r.slots, page.timezone);
       const prices = r.slots.map((s) => s.price);
@@ -141,7 +142,7 @@ export async function booking(visitor, slug) {
               draw();
             },
           },
-          [['', 'Все адреса'], ...locations.map((l) => [l, l || 'Без адреса'])],
+          [[ALL, 'Все адреса'], ...locations.map((l) => [l, l || 'Без адреса'])],
           state.location,
         ),
       shown.length > 0 ? list : h('p', { className: 'muted' }, 'Залов для бронирования пока нет.'),

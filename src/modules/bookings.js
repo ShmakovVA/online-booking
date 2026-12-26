@@ -192,25 +192,32 @@ function save(db, emit, before, changes, { type = 'booking.updated', business, s
   return after;
 }
 
+/** Цена переноса. Свой промокод бронь сохраняет, даже если он успел закончиться. */
+function quoteMove(db, business, b, request) {
+  const { room, quote: base } = quote(db, business, { ...request, days: ADMIN_DAYS, exceptId: b.id });
+  const share = b.quote.promoPercent ?? 0;
+  if (!share) return { room, quote: base };
+  const { startsAt, minutes } = request;
+  return { room, quote: calculate(room, { startsAt, minutes, timezone: business.timezone, promoPercent: share }) };
+}
+
+/**
+ * Цена для экрана администратора: новой брони или переноса существующей.
+ * @param {{ roomId: number, startsAt: number, minutes: number, now: number, promo?: string | null, exceptId?: number }} request
+ */
+export function adminQuote(db, business, request) {
+  return request.exceptId
+    ? quoteMove(db, business, owned(db, { businessId: business.id }, request.exceptId), request).quote
+    : quote(db, business, { ...request, days: ADMIN_DAYS }).quote;
+}
+
 /** Перенос: другой зал, время или длительность. Цена считается заново по текущему тарифу. */
 export function moveBooking(db, emit, business, bookingId, { roomId, startsAt, minutes, version, expectedTotal, now }) {
   return db.transaction(() => {
     const b = owned(db, { businessId: business.id }, bookingId);
     if (b.version !== version) throw new HttpError(409, 'Бронь уже изменили. Посмотрите свежие данные');
     if (!['new', 'confirmed'].includes(b.status)) throw new HttpError(409, 'Эту бронь уже нельзя перенести');
-    // Свой промокод бронь сохраняет, даже если он успел закончиться.
-    const { room, quote: base } = quote(db, business, {
-      roomId,
-      startsAt,
-      minutes,
-      now,
-      days: ADMIN_DAYS,
-      exceptId: b.id,
-    });
-    const promoShare = b.quote.promoPercent ?? 0;
-    const fresh = promoShare
-      ? calculate(room, { startsAt, minutes, timezone: business.timezone, promoPercent: promoShare })
-      : base;
+    const { room, quote: fresh } = quoteMove(db, business, b, { roomId, startsAt, minutes, now });
     agreed(expectedTotal, fresh.total);
     return save(
       db,

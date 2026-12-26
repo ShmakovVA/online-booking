@@ -1,12 +1,18 @@
 import { defineConfig, devices } from '@playwright/test';
 
-const ui = { testMatch: /(admin|client|team|google|quality|scenario)\.spec\.js/ };
+const ui = { testMatch: /(admin|client|flows|team|google|quality|scenario)\.spec\.js/ };
 const extra = process.env.ALL_BROWSERS
   ? [
       { name: 'firefox', ...ui, use: devices['Desktop Firefox'] },
       { name: 'safari-mobile', ...ui, use: devices['iPhone 14'] },
     ]
   : [];
+
+/** Проверка опубликованного сервиса: отдельный запуск, свой сервер не нужен. */
+const live = [
+  { name: 'live', testMatch: /live\.spec\.js/, use: { ...devices['Desktop Chrome'], baseURL: process.env.LIVE_URL } },
+  { name: 'live-mobile', testMatch: /live\.spec\.js/, use: { ...devices['Pixel 7'], baseURL: process.env.LIVE_URL } },
+];
 
 export default defineConfig({
   testDir: 'e2e',
@@ -21,10 +27,12 @@ export default defineConfig({
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },
-  projects: [
-    { name: 'api', testMatch: /(api|webhook|worker)\.spec\.js/ },
-    { name: 'desktop', ...ui, use: devices['Desktop Chrome'] },
-    { name: 'mobile', ...ui, use: devices['Pixel 7'] },
-    ...extra,
-  ],
+  projects: process.env.LIVE_URL
+    ? live
+    : [
+        { name: 'api', testMatch: /(api|edge|webhook|worker)\.spec\.js/ },
+        { name: 'desktop', ...ui, use: devices['Desktop Chrome'] },
+        { name: 'mobile', ...ui, use: devices['Pixel 7'] },
+        ...extra,
+      ],
 });

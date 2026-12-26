@@ -11,6 +11,8 @@
     "prepare": "git config core.hooksPath .githooks || true",
     "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js",
     "test:e2e": "playwright test",
+    "coverage": "node scripts/coverage.mjs",
+    "test:live": "LIVE_URL=${LIVE_URL:-https://online-booking.v-e67.workers.dev} playwright test",
     "artifacts": "ARTIFACTS=1 playwright test && ARTIFACTS=1 npm run lighthouse",
     "format": "prettier --write . && eslint --fix . && stylelint --fix public/*.css && markdownlint-cli2 --fix",
     "lint": "npm run lint:format && npm run lint:js && npm run lint:types && npm run lint:css && npm run lint:html && npm run lint:md && npm run lint:unused && npm run lint:dup && npm run lint:docker && npm run lint:ci",

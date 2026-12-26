@@ -49,7 +49,11 @@ async function securedStudio({ google, url }) {
   return { admin, owner, slug: business.slug, date, slot, isFree };
 }
 
-test('[G1] вход через Google в браузере, затем регистрация по телефону', async ({ page, secured, browserName }) => {
+test('[G1][UF-201] вход через Google в браузере, затем регистрация по телефону', async ({
+  page,
+  secured,
+  browserName,
+}) => {
   test.skip(browserName === 'webkit', 'WebKit не принимает Secure-cookie на http://localhost');
   await page.goto(secured.url);
   await expect(page.getByLabel('Телефон')).toHaveCount(0);
@@ -69,7 +73,11 @@ test('[G1] вход через Google в браузере, затем регис
   await expect(page.getByRole('link', { name: 'Войти через Google' })).toBeVisible();
 });
 
-test('[G1] клиент возвращается на страницу бронирования и бронирует', async ({ page, secured, browserName }) => {
+test('[G1][UF-202] клиент возвращается на страницу бронирования и бронирует', async ({
+  page,
+  secured,
+  browserName,
+}) => {
   test.skip(browserName === 'webkit', 'WebKit не принимает Secure-cookie на http://localhost');
   const c = await securedStudio(secured);
   secured.google.account = { sub: 'g-2', email: 'ivan@example.com' };
@@ -84,7 +92,7 @@ test('[G1] клиент возвращается на страницу брон�
   await expect(page.getByRole('heading', { name: 'Зал забронирован' })).toBeVisible();
 });
 
-test('[G2] без Google код 0000 бесполезен', async ({ secured }) => {
+test('[G2][UF-203] без Google код 0000 бесполезен', async ({ secured }) => {
   const c = await securedStudio(secured);
   const anon = apiClient(secured.url);
   expect((await anon.post('/api/auth/register', { ...person(), businessName: 'Студия', code: '0000' })).status).toBe(
@@ -95,7 +103,7 @@ test('[G2] без Google код 0000 бесполезен', async ({ secured }) 
   expect(await c.isFree()).toBe(true); // откат полный
 });
 
-test('[G3] номер закреплён за первым аккаунтом Google', async ({ secured }) => {
+test('[G3][UF-204] номер закреплён за первым аккаунтом Google', async ({ secured }) => {
   const c = await securedStudio(secured);
   secured.google.account = { sub: 'g-evil', email: 'evil@example.com' };
   const evil = apiClient(secured.url);
@@ -110,7 +118,7 @@ test('[G3] номер закреплён за первым аккаунтом Go
   expect((await evil.get('/api/admin')).status).toBe(401);
 });
 
-test('[G4] поддельные и просроченные токены отклоняются', async ({ secured }) => {
+test('[G4][UF-206] поддельные и просроченные токены отклоняются', async ({ secured }) => {
   const bad = {
     'чужая подпись': { forged: true },
     'чужой получатель': { claims: { aud: 'other' } },
@@ -132,7 +140,7 @@ test('[G4] поддельные и просроченные токены отк�
   expect((await good.get('/api/me')).data.google.email).toBe('anna@example.com');
 });
 
-test('[G4] возврат только на свои страницы, cookie защищены', async ({ secured }) => {
+test('[G4][UF-208] возврат только на свои страницы, cookie защищены', async ({ secured }) => {
   for (const next of ['https://evil.example', '//evil.example', String.raw`/\evil.example`, '/auth/google']) {
     const res = await apiClient(secured.url).get(`/auth/google?next=${encodeURIComponent(next)}`);
     expect(res.headers.get('set-cookie')).toMatch(/HttpOnly; Secure; SameSite=None/);
@@ -141,7 +149,7 @@ test('[G4] возврат только на свои страницы, cookie з
   }
 });
 
-test('[G5] без идентификатора клиента вход закрыт, а не открыт', async () => {
+test('[G5][UF-213] без идентификатора клиента вход закрыт, а не открыт', async () => {
   const dir = tempDir();
   const server = await startServer({ dbPath: join(dir.path, 'x.db'), env: { GOOGLE_REQUIRED: '1' } });
   try {
@@ -156,7 +164,7 @@ test('[G5] без идентификатора клиента вход закр�
   }
 });
 
-test('[G6] повторный вход: форма входа первая, номер подставлен', async ({ page, secured, browserName }) => {
+test('[G6][UF-209] повторный вход: форма входа первая, номер подставлен', async ({ page, secured, browserName }) => {
   test.skip(browserName === 'webkit', 'WebKit не принимает Secure-cookie на http://localhost');
   const c = await securedStudio(secured);
   await page.goto(secured.url);
@@ -170,7 +178,7 @@ test('[G6] повторный вход: форма входа первая, но
   await expect(page).toHaveURL(/\/admin$/);
 });
 
-test('[G6] подсказка с номером не видна другому аккаунту Google', async ({ secured }) => {
+test('[G6][UF-210] подсказка с номером не видна другому аккаунту Google', async ({ secured }) => {
   const c = await securedStudio(secured);
   expect((await c.admin.get('/api/me')).data.google.phone).toBe(c.owner.phone);
   expect((await apiClient(secured.url).get('/api/me')).data.google.phone).toBeNull();
@@ -187,7 +195,7 @@ const PIXEL = Buffer.from(
 );
 
 for (const loads of [true, false]) {
-  test(`[G7] фото из Google в шапке: ${loads ? 'показано' : 'не загрузилось, осталась буква'}`, async ({
+  test(`[G7][UF-211] фото из Google в шапке: ${loads ? 'показано' : 'не загрузилось, осталась буква'}`, async ({
     page,
     secured,
     browserName,
@@ -207,7 +215,7 @@ for (const loads of [true, false]) {
   });
 }
 
-test('[G7] фото принимается только с серверов Google', async ({ secured }) => {
+test('[G7][UF-212] фото принимается только с серверов Google', async ({ secured }) => {
   const signIn = async (picture) => {
     const client = apiClient(secured.url);
     await secured.google.signIn(client, { claims: { picture } });
@@ -222,7 +230,7 @@ test('[G7] фото принимается только с серверов Goog
   for (const bad of [...foreign, 5, undefined]) expect(await signIn(bad), String(bad)).toBeNull();
 });
 
-test('[G3] к одному аккаунту Google привязывается не больше 10 номеров', async ({ secured }) => {
+test('[G3][UF-205] к одному аккаунту Google привязывается не больше 10 номеров', async ({ secured }) => {
   const c = await securedStudio(secured);
   secured.google.account = { sub: 'g-many', email: 'many@example.com' };
   const many = apiClient(secured.url);

@@ -79,6 +79,7 @@
 | Q2         | `scripts/tool.mjs`, `trivy.yaml`                                                  | CI: `npm run trivy`, `npm run trivy:image`                                                            |
 | Q5         | `package.json`                                                                    | `test/docs.test.js`                                                                                   |
 | Q4         | `scripts/lighthouse.mjs`                                                          | CI: `npm run lighthouse`                                                                              |
+| Q6         | `docs/USERFLOWS.md`, `scripts/coverage.mjs`                                       | `test/docs.test.js`, CI: `npm run coverage`                                                           |
 | Q3         | `test/docs.test.js`                                                               | `test/docs.test.js`                                                                                   |
 
 ## Устройство тестов

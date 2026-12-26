@@ -113,8 +113,7 @@ export const rental = ({ db, emit, google, businesses, access, need }) => {
         /^\/api\/admin\/quote$/,
         (context) => {
           const { business } = access(context);
-          const days = 366;
-          return bookings.quote(db, business, { ...quoteQuery(context.query), now: context.now, days }).quote;
+          return bookings.adminQuote(db, business, { ...quoteQuery(context.query), now: context.now });
         },
       ],
       [

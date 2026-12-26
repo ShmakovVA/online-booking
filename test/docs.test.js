@@ -49,7 +49,27 @@ test('[Q3] тесты ссылаются только на существующ�
       .slice(1);
     for (const title of titles) {
       const tags = /^(?:\[[^\]]+\])+/.exec(title)?.[0] ?? '';
-      for (const [, id] of tags.matchAll(/\[([^\]]+)\]/g)) assert.ok(spec.includes(id), `${file}: ${id}`);
+      for (const [, id] of tags.matchAll(/\[([^\]]+)\]/g)) {
+        assert.ok(id.startsWith('UF-') || spec.includes(id), `${file}: ${id}`);
+      }
+    }
+  }
+});
+
+test('[Q6] у каждого сценария есть тест, у каждого теста есть сценарий', () => {
+  const flows = [...read('docs/USERFLOWS.md').matchAll(/^\| (UF-\d+) +\| .+ \| `([\w./]+)` +\|$/gm)].map((m) => [
+    m[1],
+    m[2],
+  ]);
+  assert.equal(new Set(flows.map(([id]) => id)).size, flows.length, 'номера сценариев не повторяются');
+  assert.ok(read('docs/USERFLOWS.md').includes(`Всего ${flows.length} сценари`), 'в начале документа верное число');
+  for (const [id, file] of flows) assert.ok(read(file).includes(`[${id}]`), `${id}: нет теста в ${file}`);
+  const known = new Set(flows.map(([id]) => id));
+  for (const file of tests.filter((f) => f.startsWith('e2e/'))) {
+    for (const [, title] of read(file).matchAll(/\b(?:test|isolated)\(\s*[`'](\[[^\n]+)/g)) {
+      const ids = [...title.matchAll(/\[(UF-\d+)\]/g)].map((m) => m[1]);
+      assert.ok(ids.length > 0, `${file}: нет номера сценария: ${title.slice(0, 80)}`);
+      for (const id of ids) assert.ok(known.has(id), `${file}: ${id} не описан`);
     }
   }
 });

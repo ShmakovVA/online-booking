@@ -7,7 +7,7 @@ import { apiClient, expect, freePort, HOUR, person, ROOM, startReceiver, tempDir
 test.setTimeout(90_000);
 
 /** Проверяет сборку для Cloudflare в настоящей среде workerd, а не в Node.js. */
-test('[C1][C3][M2][R2.6] Worker: Google, залы, 40 параллельных броней, события в обе стороны, предел запросов', async () => {
+test('[C1][C3][M2][R2.6][UF-1201] Worker: Google, залы, 40 параллельных броней, события в обе стороны, предел запросов', async () => {
   const dir = tempDir();
   const google = await startFakeGoogle();
   const receiver = await startReceiver();

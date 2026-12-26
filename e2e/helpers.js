@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -7,13 +7,14 @@ import { DatabaseSync } from 'node:sqlite';
 
 import { expect, test as base } from '@playwright/test';
 
-import { addDays, dayStart } from '../public/time.js';
+import { addDays, dayStart, momentOf } from '../public/time.js';
 
 export const DAY = 86_400_000;
 export const HOUR = 3_600_000;
 export const TZ = 'Europe/Moscow';
 
-const listen = (server) => new Promise((r) => server.listen(0, '127.0.0.1', () => r(server.address().port)));
+const listen = (server, port = 0) =>
+  new Promise((r) => server.listen(port, '127.0.0.1', () => r(server.address().port)));
 
 export async function freePort() {
   const s = createServer();
@@ -33,6 +34,7 @@ export async function startServer({ dbPath, webhookUrl, env: environment = {} })
     WEBHOOK_RETRY_MS: '10',
     WEBHOOK_POLL_MS: '50',
     ...environment,
+    ...(process.env.COVERAGE && { NODE_V8_COVERAGE: process.env.COVERAGE }),
   };
   if (webhookUrl) childEnvironment.WEBHOOK_URL = webhookUrl;
   else delete childEnvironment.WEBHOOK_URL;
@@ -60,7 +62,7 @@ export async function startServer({ dbPath, webhookUrl, env: environment = {} })
 }
 
 /** Внешняя система под управлением теста. reply(event) возвращает HTTP-статус или 'hang'. */
-export async function startReceiver() {
+export async function startReceiver(port = 0) {
   const receiver = { got: [], reply: () => 200 };
   const server = createServer(async (request, res) => {
     let body = '';
@@ -70,7 +72,7 @@ export async function startReceiver() {
     const status = receiver.reply(item.event);
     if (status !== 'hang') res.writeHead(status).end();
   });
-  receiver.url = `http://127.0.0.1:${await listen(server)}/hook`;
+  receiver.url = `http://127.0.0.1:${await listen(server, port)}/hook`;
   receiver.stop = () => {
     server.close();
     server.closeAllConnections();
@@ -178,6 +180,31 @@ export async function makeStudio(url, room = {}, businessName = 'Студия') 
   };
 }
 
+/** Считает выполненный код страниц. Снимок делается перед каждым запросом: после перехода браузер забывает старую страницу. */
+async function measure(page, id) {
+  const session = await page.context().newCDPSession(page);
+  await session.send('Profiler.enable');
+  await session.send('Profiler.startPreciseCoverage', { callCount: true, detailed: true });
+  let part = 0;
+  const take = async () => {
+    if (page.url() === 'about:blank') return;
+    const file = join(process.env.COVERAGE, `page-${id}-${part++}.json`);
+    const snapshot = session.send('Profiler.takePreciseCoverage').then(
+      (data) => writeFileSync(file, JSON.stringify(data)),
+      () => {}, // страница уже закрыта
+    );
+    await Promise.race([snapshot, new Promise((r) => setTimeout(r, 500))]);
+  };
+  await page.route(
+    (url) => /^\/(?:$|admin$|my$|c\/|auth\/|api\/)/.test(url.pathname),
+    async (route) => {
+      await take();
+      await route.fallback();
+    },
+  );
+  return take;
+}
+
 /** app: свой сервер, своя база и своя внешняя система на каждый worker. */
 export const test = base.extend({
   app: [
@@ -198,7 +225,9 @@ export const test = base.extend({
   ],
   baseURL: async ({ app }, use) => use(app.url),
   /** Любая ошибка JavaScript или нарушение CSP в браузере валит тест. */
-  page: async ({ page }, use, info) => {
+  page: async ({ page, browserName }, use, info) => {
+    const isMeasured = Boolean(process.env.COVERAGE) && browserName === 'chromium';
+    const takeCoverage = isMeasured ? await measure(page, info.testId) : async () => {};
     const errors = [];
     const history = [];
     const started = Date.now();
@@ -211,6 +240,7 @@ export const test = base.extend({
     page.on('requestfinished', (r) => note(`<- ${r.method()} ${r.url()}`));
     page.on('requestfailed', (r) => note(`!! ${r.method()} ${r.url()} ${r.failure()?.errorText}`));
     await use(page);
+    await takeCoverage();
     if (info.status !== info.expectedStatus) {
       // Причина падения видна прямо в журнале CI, без скачивания отчёта.
       const text = await page
@@ -310,3 +340,22 @@ export async function openFromProfile(page, name) {
   await page.getByRole('button', { name: 'Профиль' }).click();
   await page.locator('.menu').getByRole('link', { name }).click();
 }
+
+/** Ближайшее местное время, которого нет из-за перевода часов: [дата, минута от полуночи]. */
+export function missingTime(tz, from) {
+  for (let day = 1; day < 366; day++) {
+    const date = addDays(from, day);
+    for (let minute = 0; minute < 1440; minute += 30) if (momentOf(date, minute, tz) === null) return [date, minute];
+  }
+  throw new Error(`в поясе ${tz} часы не переводят`);
+}
+
+/** Бронь, которая началась час назад и ещё идёт. */
+export function startEarlier(db, bookingId) {
+  const start = Math.floor(Date.now() / HOUR) * HOUR - HOUR;
+  db.prepare('UPDATE bookings SET starts_at = ?, ends_at = ? WHERE id = ?').run(start, start + 3 * HOUR, bookingId);
+}
+
+export const dialogOf = (page) => page.getByRole('dialog');
+/** Ответ на следующий вопрос браузера «вы уверены?». */
+export const answer = (page, isYes) => page.once('dialog', (d) => (isYes ? d.accept() : d.dismiss()));

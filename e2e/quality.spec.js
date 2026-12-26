@@ -22,7 +22,7 @@ import {
   test,
 } from './helpers.js';
 
-test('[N1] администратор получает ссылку сразу: 4 поля, код, одна кнопка', async ({ page }) => {
+test('[N1][UF-1102] администратор получает ссылку сразу: 4 поля, код, одна кнопка', async ({ page }) => {
   await page.goto('/');
   await expect(box(page, 'Создать бизнес').locator('input[required]')).toHaveCount(4);
   await registerUi(page, person());
@@ -30,7 +30,7 @@ test('[N1] администратор получает ссылку сразу: 
   await expect(box(page, 'Ссылка для клиентов')).toBeVisible();
 });
 
-test('[N1] новый клиент заполняет только 3 обязательных поля и код', async ({ page, app }) => {
+test('[N1][UF-1103] новый клиент заполняет только 3 обязательных поля и код', async ({ page, app }) => {
   const c = await makeStudio(app.url);
   await pickSlot(page, c);
   await expect(page.locator('main input[required]')).toHaveCount(3);
@@ -67,7 +67,7 @@ async function visitAdmin(page, c, check) {
   await check('бизнес');
 }
 
-test('[N2][N5] страницы без горизонтальной прокрутки и нарушений доступности', async ({ page, app }) => {
+test('[N2][N5][UF-1109] страницы без горизонтальной прокрутки и нарушений доступности', async ({ page, app }) => {
   const name = 'ОченьдлинноеназваниебезпробеловчтобыпроверитьпереносНаЭкране';
   const c = await makeStudio(app.url, { name, location: name }, name);
   const p = person('Константин', 'Константинопольский');
@@ -95,7 +95,7 @@ test('[N2][N5] страницы без горизонтальной прокру
   await visitAdmin(page, c, check);
 });
 
-test('[N5] бронь полностью с клавиатуры', async ({ page, app }) => {
+test('[N5][UF-1111] бронь полностью с клавиатуры', async ({ page, app }) => {
   const c = await makeStudio(app.url);
   await page.goto(`/c/${c.slug}`);
   const press = async (group, button, key) => {
@@ -117,7 +117,7 @@ test('[N5] бронь полностью с клавиатуры', async ({ page
   await expect(page.getByRole('heading', { name: 'Зал забронирован' })).toBeVisible();
 });
 
-test('[N5] администратор бронирует с клавиатуры, окно возвращает фокус', async ({ page, app }) => {
+test('[N5][UF-1112] администратор бронирует с клавиатуры, окно возвращает фокус', async ({ page, app }) => {
   const c = await makeStudio(app.url);
   await loginUi(page, c.owner.phone, '/admin');
   await openDay(page, c.date);
@@ -135,7 +135,7 @@ test('[N5] администратор бронирует с клавиатуры
   await expect(page.locator('.block')).toContainText('Клавиша Ввод');
 });
 
-test('[N3] разметка в именах и названиях не исполняется', async ({ page, app }) => {
+test('[N3][UF-1015] разметка в именах и названиях не исполняется', async ({ page, app }) => {
   const evil = '<img src=x onerror=window.hacked=1>';
   const c = await makeStudio(app.url, { name: evil, location: evil }, evil);
   await apiClient(app.url).book(c.slug, c.slot(12), person(evil, evil));
@@ -148,14 +148,14 @@ test('[N3] разметка в именах и названиях не испо�
   await expect(page.locator('main img')).toHaveCount(0);
 });
 
-test('[N3] закрытые страницы без входа предлагают войти', async ({ page }) => {
+test('[N3][UF-114] закрытые страницы без входа предлагают войти', async ({ page }) => {
   for (const path of ['/admin', '/my']) {
     await page.goto(path);
     await expect(box(page, 'Вход')).toBeVisible();
   }
 });
 
-test('[N4] обрыв связи: ошибка видна, повтор срабатывает', async ({ page, app }) => {
+test('[N4][UF-1001] обрыв связи: ошибка видна, повтор срабатывает', async ({ page, app }) => {
   const c = await makeStudio(app.url);
   await pickSlot(page, c);
   await fillPerson(page, person());
@@ -168,7 +168,7 @@ test('[N4] обрыв связи: ошибка видна, повтор сраб
   await expect(page.getByRole('heading', { name: 'Зал забронирован' })).toBeVisible();
 });
 
-test('[N2] экран 320 точек: без прокрутки вбок, кнопки не ниже 44 точек', async ({ page, app }) => {
+test('[N2][UF-1110] экран 320 точек: без прокрутки вбок, кнопки не ниже 44 точек', async ({ page, app }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   const c = await makeStudio(app.url, { location: 'Тверская улица, 1' });
   const p = person('Константин', 'Константинопольский');
@@ -192,7 +192,7 @@ test('[N2] экран 320 точек: без прокрутки вбок, кно
   await visitAdmin(page, c, check);
 });
 
-test('[N6] анимация спокойная и отключается системной настройкой', async ({ page }) => {
+test('[N6][UF-1119] анимация спокойная и отключается системной настройкой', async ({ page }) => {
   const running = () =>
     page.evaluate(() =>
       document.getAnimations().map((a) => ({
@@ -216,7 +216,7 @@ test('[N6] анимация спокойная и отключается сис�
   expect(await running()).toEqual([]);
 });
 
-test('[N7] шапка в одну строку при 320 точках, выход в меню профиля', async ({ page, app }) => {
+test('[N7][UF-1114] шапка в одну строку при 320 точках, выход в меню профиля', async ({ page, app }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   const c = await makeStudio(app.url);
   const client = person('Константин', 'Константинопольский');
@@ -243,13 +243,13 @@ test('[N7] шапка в одну строку при 320 точках, выхо
   }
 });
 
-test('[N6] небо закрывает экран с запасом под нижний край телефона', async ({ page }) => {
+test('[N6][UF-1120] небо закрывает экран с запасом под нижний край телефона', async ({ page }) => {
   await page.goto('/');
   const extra = await page.locator('.sky').evaluate((el) => el.getBoundingClientRect().bottom - innerHeight);
   expect(extra).toBeGreaterThanOrEqual(100);
 });
 
-test('[N8] экран администратора разделён переключателем, раздел и ввод сохраняются', async ({ page, app }) => {
+test('[N8][UF-1113] экран администратора разделён переключателем, раздел и ввод сохраняются', async ({ page, app }) => {
   const c = await makeStudio(app.url);
   await apiClient(app.url).book(c.slug, c.slot(12));
   await loginUi(page, c.owner.phone, '/admin');
@@ -276,7 +276,10 @@ test('[N8] экран администратора разделён перекл
   await expect(switcher).toBeInViewport({ ratio: 1 }); // переключатель не уезжает
 });
 
-test('[N8] ссылка для клиентов занимает одну строку, знак ведёт администратора в календарь', async ({ page, app }) => {
+test('[N8][UF-1115] ссылка для клиентов занимает одну строку, знак ведёт администратора в календарь', async ({
+  page,
+  app,
+}) => {
   const c = await makeStudio(app.url);
   await loginUi(page, c.owner.phone, '/admin');
   expect((await page.locator('.share').boundingBox()).height).toBeLessThanOrEqual(96);
@@ -286,7 +289,10 @@ test('[N8] ссылка для клиентов занимает одну стр
   await expect(page).toHaveURL(/\/admin$/);
 });
 
-test('[U1] календарь: на компьютере весь день без прокрутки, на телефоне зал всегда виден', async ({ page, app }) => {
+test('[U1][UF-1116] календарь: на компьютере весь день без прокрутки, на телефоне зал всегда виден', async ({
+  page,
+  app,
+}) => {
   const c = await makeStudio(app.url, { hours: hours(9, 22) });
   const planner = page.getByRole('region', { name: 'Календарь залов' });
   const size = () => planner.evaluate((el) => [el.scrollWidth, el.clientWidth]);
@@ -308,7 +314,7 @@ test('[U1] календарь: на компьютере весь день бе�
   await expect(label).toBeInViewport({ ratio: 1 });
 });
 
-test('[P1] календарь с 30 залами и 300 бронями открывается быстро', async ({ page, app }) => {
+test('[P1][UF-1117] календарь с 30 залами и 300 бронями открывается быстро', async ({ page, app }) => {
   const c = await makeStudio(app.url, { hours: hours(9, 23) });
   await c.admin.post('/api/admin/rooms', { ...ROOM, name: 'Зал', hours: hours(9, 23), count: 29 });
   const { rooms } = await c.state();
