@@ -118,7 +118,7 @@ test('[R1.3][R1.4][UF-401] зал: название, адрес, часы по �
   const slug = (await clientLink(page).getAttribute('href')).split('/c/', 2)[1];
   expect(slug).toMatch(/^[\w-]{8}$/);
   await openTab(page, 'Залы');
-  await expect(box(page, 'Залы и тарифы: Студия')).toContainText('Арбат, 10 · Пн, Вт, Ср, Чт, Пт, часы по дням');
+  await expect(box(page, 'Залы: Студия')).toContainText('Арбат, 10 · Пн, Вт, Ср, Чт, Пт, часы по дням');
   await page.reload();
   await page.getByRole('button', { name: 'Изменить: Зеркальный' }).click();
   await expect(dialog(page).getByLabel('Понедельник, закрытие')).toHaveValue('1440');
@@ -127,7 +127,7 @@ test('[R1.3][R1.4][UF-401] зал: название, адрес, часы по �
   await expect(dialog(page).getByLabel('Пятница, открытие')).toHaveValue('720');
   await dialog(page).getByRole('button', { name: 'Сохранить' }).click();
   await expectToast(page, 'Зал сохранён: Зеркальный');
-  await expect(box(page, 'Залы и тарифы: Студия')).toContainText('12:00–24:00');
+  await expect(box(page, 'Залы: Студия')).toContainText('12:00–24:00');
   const { rooms } = (await apiClient(app.url).get(`/api/businesses/${slug}`)).data;
   expect(rooms[0]).toMatchObject({ name: 'Зеркальный', location: 'Арбат, 10' });
 });
@@ -147,11 +147,11 @@ test('[R1.3][UF-402] ещё пять залов по образцу сущест
   await dialog(page).getByLabel('Сколько одинаковых залов создать').fill('5');
   await dialog(page).getByRole('button', { name: 'Создать', exact: true }).click();
   await expectToast(page, 'Залы созданы: 5');
-  await expect(box(page, 'Залы и тарифы: Студия').locator('.row')).toHaveCount(6);
+  await expect(box(page, 'Залы: Студия').locator('.row')).toHaveCount(6);
   await page.getByRole('button', { name: 'Изменить: Малый 5' }).click();
   await dialog(page).getByLabel('Открыт для бронирования').uncheck();
   await dialog(page).getByRole('button', { name: 'Сохранить' }).click();
-  await expect(box(page, 'Залы и тарифы: Студия')).toContainText('Малый 5 (закрыт для бронирования)');
+  await expect(box(page, 'Залы: Студия')).toContainText('Малый 5 (закрыт для бронирования)');
   const { rooms } = (await apiClient(app.url).get(`/api/businesses/${c.slug}`)).data;
   expect(rooms.map((r) => r.name)).toEqual(['Зал 1', 'Малый 1', 'Малый 2', 'Малый 3', 'Малый 4']);
 });

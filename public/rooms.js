@@ -297,7 +297,8 @@ const hoursSummary = (hours) => {
   const days = Object.entries(hours);
   const isSame = days.every(([, [from, to]]) => from === days[0][1][0] && to === days[0][1][1]);
   const range = isSame ? `${clock(days[0][1][0])}–${clock(days[0][1][1])}` : 'часы по дням';
-  return `${days.length === 7 ? 'каждый день' : days.map(([d]) => DAYS[Number(d) - 1]).join(', ')}, ${range}`;
+  const names = days.length === 7 ? 'каждый день' : days.map(([d]) => DAYS[Number(d) - 1]).join(', ');
+  return [`${names}, `, h('span', { className: 'whole' }, range)];
 };
 
 /** Адреса бизнеса: переименование сразу меняет их у всех залов, у клиентов и в отчёте. */
@@ -369,7 +370,7 @@ export function roomsPanel(b, { rooms, locations, promos }, reload) {
         'div',
         {},
         h('div', {}, r.name, !r.active && h('span', { className: 'muted' }, ' (закрыт для бронирования)')),
-        h('div', { className: 'muted' }, [r.location, hoursSummary(r.hours)].filter(Boolean).join(' · ')),
+        h('div', { className: 'muted' }, r.location && `${r.location} · `, hoursSummary(r.hours)),
         h(
           'div',
           { className: 'muted' },
@@ -417,7 +418,7 @@ export function roomsPanel(b, { rooms, locations, promos }, reload) {
       h(
         'div',
         { className: 'section-head' },
-        h('h2', {}, `Залы и тарифы: ${b.name}`),
+        h('h2', {}, `Залы: ${b.name}`),
         h('button', { type: 'button', className: 'small', onclick: () => edit(null) }, 'Добавить зал'),
       ),
       rooms.map((r) => row(r)),

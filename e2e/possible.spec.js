@@ -189,7 +189,7 @@ test('[R1.2][UF-215] смена бизнеса во вкладке «Залы»:
   const picker = page.getByLabel('Выбор бизнеса');
   const edit = (name) => page.getByRole('button', { name: `Изменить: ${name}` });
   await picker.selectOption('Вторая');
-  await expect(page.getByRole('heading', { name: 'Залы и тарифы: Вторая' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Залы: Вторая' })).toBeVisible();
   await expect(edit('Синий')).toBeVisible();
   await expect(edit('Красный')).toHaveCount(0);
 
@@ -217,4 +217,20 @@ test('[R1.2][UF-215] смена бизнеса во вкладке «Залы»:
   await expectError(page, 'Нет связи с сервером');
   await expect(picker.locator('option:checked')).toHaveText('Вторая');
   await expect(page).toHaveURL(new RegExp(`business=${slug}#rooms$`));
+});
+
+test('[N2][N8][UF-415] кнопки в списках стоят одним столбцом при любой длине описания', async ({ page, app }) => {
+  const c = await makeStudio(app.url);
+  const long = 'Большой зал с зеркалами, станком и отдельным входом со двора';
+  await c.admin.post('/api/admin/rooms', { ...ROOM, name: long, location: 'Тверская, 1' });
+  await loginUi(page, c.owner.phone, '/admin');
+  await openTab(page, 'Залы');
+  const buttons = page.getByRole('button', { name: /^(Изменить:|Добавить зал)/ });
+  await expect(buttons).toHaveCount(3);
+  const right = await buttons.evaluateAll((all) => all.map((el) => Math.round(el.getBoundingClientRect().right)));
+  expect(new Set(right).size).toBe(1);
+  const row = page.locator('.row').filter({ hasText: long });
+  const text = await row.locator(':scope > div').boundingBox();
+  const button = await row.getByRole('button').boundingBox();
+  expect(button.x).toBeGreaterThanOrEqual(text.x + text.width);
 });

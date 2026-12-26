@@ -645,7 +645,7 @@ test('[R6.5][UF-413] адрес: выбрать готовый, переимен
   await dialogOf(page).getByLabel('Адрес').fill('Арбат, 10');
   await dialogOf(page).getByRole('button', { name: 'Сохранить' }).click();
   await expectToast(page, 'Адрес сохранён: Арбат, 10');
-  await expect(box(page, 'Залы и тарифы: Студия').getByText(/Арбат, 10/)).toHaveCount(2);
+  await expect(box(page, 'Залы: Студия').getByText(/Арбат, 10/)).toHaveCount(2);
   const { rooms } = (await apiClient(app.url).get(`/api/businesses/${c.slug}`)).data;
   expect(rooms.map((r) => r.location)).toEqual(['Арбат, 10', 'Арбат, 10']);
 

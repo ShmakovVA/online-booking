@@ -265,7 +265,7 @@ test('[N8][UF-1113] экран администратора разделён п�
   const visible = () => page.locator('main section:visible h2').allTextContents();
   expect((await visible()).slice(1)).toEqual(['Ждут подтверждения', 'Ссылка для клиентов']);
   await openTab(page, 'Залы');
-  expect(await visible()).toEqual(['Залы и тарифы: Студия', 'Промокоды']);
+  expect(await visible()).toEqual(['Залы: Студия', 'Промокоды']);
   await page.getByLabel('Промокод', { exact: true }).fill('ЧЕРНОВИК');
   await openTab(page, 'Бизнес');
   expect(await visible()).toEqual(['Бизнес', 'Администраторы']);

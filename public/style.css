@@ -476,6 +476,13 @@ button:disabled {
   border-top: 0;
 }
 
+/* Кнопки строк всегда стоят одним столбцом справа, а длинный текст переносится рядом. */
+.row:has(> button, > .row-actions) > :first-child {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .muted {
   color: var(--dust);
   font-size: 14px;
@@ -702,6 +709,10 @@ input[type='date'] {
 }
 
 @media (width <= 560px) {
+  .row .row-actions {
+    flex-direction: column;
+  }
+
   header {
     gap: 0 16px;
     padding-inline: 16px;
@@ -1024,16 +1035,27 @@ fieldset > :not(legend) {
   gap: 12px;
   align-items: center;
   justify-content: space-between;
+  margin-bottom: 8px;
 }
 
 .section-head h2 {
+  flex: 1 1 0;
+  min-width: 0;
   margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.section-head + .row {
+  border-top: 0;
 }
 
 .row-actions {
   display: flex;
-  flex-wrap: wrap;
   gap: 8px;
+}
+
+.whole {
+  white-space: nowrap;
 }
 
 .second {
