@@ -569,6 +569,7 @@ test('[N4][UF-1003] администратор: нет связи при сме�
   const c = await makeStudio(app.url);
   await c.adminBook(12, person('Иван', 'Смирнов'));
   await loginUi(page, c.owner.phone, '/admin');
+  await expect(page.locator('.planner')).toBeVisible(); // обрыв включаем, когда страница уже загружена
   await page.route('**/api/admin/day?*', (r) => r.abort());
   await page.getByRole('button', { name: 'Следующий день' }).click();
   await expectToast(page, 'Нет связи с сервером');
