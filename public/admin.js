@@ -14,6 +14,7 @@ import {
   post,
 } from './dom.js';
 import { integrationPanel } from './integration.js';
+import { showBusiness } from './nav.js';
 import { planner } from './planner.js';
 import { reportPanel } from './report.js';
 import { firstRoom, roomsPanel } from './rooms.js';
@@ -149,7 +150,7 @@ function settingsSection(b, reload) {
   );
 }
 
-/** Название бизнеса, выбор и создание нового: всё в одном списке. */
+/** Название бизнеса, выбор и создание нового: всё в одном списке, он лежит в шапке. */
 function headingSection(me, list, current) {
   const nameField = field('Название нового бизнеса', { name: 'name', required: true, maxLength: 60 });
   const creation = h(
@@ -164,7 +165,7 @@ function headingSection(me, list, current) {
   );
   const select = h(
     'select',
-    { className: 'business', ariaLabel: 'Выбор бизнеса' },
+    { ariaLabel: 'Выбор бизнеса' },
     list.map((x) => h('option', { value: x.slug, selected: x.slug === current.slug }, x.name)),
     h('option', { value: '' }, '＋ Новый бизнес'),
   );
@@ -185,8 +186,9 @@ function headingSection(me, list, current) {
     select.focus();
   };
   creation.append(h('button', { type: 'button', className: 'link', onclick: cancel }, 'Отмена'));
-  // Название видно в самом списке, поэтому заголовок остаётся только для программ экранного доступа.
-  return [h('h1', { className: 'unseen' }, current.name), select, creation];
+  showBusiness(current.name, select);
+  // Название видно в шапке, поэтому заголовок остаётся только для программ экранного доступа.
+  return [h('h1', { className: 'unseen' }, current.name), creation];
 }
 
 /** «Назад» и «Вперёд» возвращают прежний бизнес, а переходы между разделами экран не перерисовывают. */

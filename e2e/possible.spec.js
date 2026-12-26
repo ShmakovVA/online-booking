@@ -27,7 +27,7 @@ const daysExcept = (...closed) => [1, 2, 3, 4, 5, 6, 7].filter((d) => !closed.in
 const bookButton = (page) => page.getByRole('button', { name: 'Забронировать' });
 const texts = (page, label) => dialogOf(page).getByLabel(label).getByRole('option').allTextContents();
 
-test('[R2.1][R2.4][UF-523] день закрыт, прошёл или занят: кнопка брони не нажимается, причина и ближайший день показаны', async ({
+test('[R2.1][R2.4][UF-523] день закрыт, прошёл или занят: кнопки брони нет, причина и ближайший день показаны', async ({
   page,
   app,
 }) => {
@@ -36,22 +36,22 @@ test('[R2.1][R2.4][UF-523] день закрыт, прошёл или занят
   await loginUi(page, c.owner.phone, '/admin');
   await openDay(page, c.date);
   await expect(page.getByText('В этот день все залы закрыты.')).toBeVisible();
-  await expect(bookButton(page)).toBeDisabled();
+  await expect(bookButton(page)).toBeHidden();
   await page.getByRole('button', { name: 'Ближайший свободный' }).click();
   const next = addDays(c.date, 1);
   await expect(page.locator('.calendar').getByLabel('Дата')).toHaveValue(next);
-  await expect(bookButton(page)).toBeEnabled();
+  await expect(bookButton(page)).toBeVisible();
   await expect(page.locator('.day-note')).toBeHidden();
 
   await c.adminBook(10 + 24, { minutes: 120 });
   await openDay(page, c.date);
   await openDay(page, next);
   await expect(page.getByText('Свободного времени в этот день не осталось.')).toBeVisible();
-  await expect(bookButton(page)).toBeDisabled();
+  await expect(bookButton(page)).toBeHidden();
 
   await openDay(page, addDays(c.date, -14));
   await expect(page.getByText('Этот день уже прошёл.')).toBeVisible();
-  await expect(bookButton(page)).toBeDisabled();
+  await expect(bookButton(page)).toBeHidden();
 });
 
 test('[R2.4][R2.5][UF-524] в окне брони только возможное начало и длительность', async ({ page, app }) => {
@@ -190,6 +190,13 @@ test('[R1.2][UF-215] смена бизнеса во вкладке «Залы»:
   const edit = (name) => page.getByRole('button', { name: `Изменить: ${name}` });
   await picker.selectOption('Вторая');
   await expect(page.getByRole('heading', { name: 'Залы: Вторая' })).toBeVisible();
+  // Название и выбор бизнеса живут в шапке, слева от профиля.
+  await expect(page.locator('header .current')).toHaveText('Вторая');
+  await expect(page.locator('header .business span')).toHaveText('ВТ');
+  const circle = await page.locator('header .business').boundingBox();
+  const avatar = await page.getByRole('button', { name: 'Профиль' }).boundingBox();
+  expect(circle.x + circle.width).toBeLessThan(avatar.x);
+  expect([circle.y, circle.height]).toEqual([avatar.y, avatar.height]);
   await expect(edit('Синий')).toBeVisible();
   await expect(edit('Красный')).toHaveCount(0);
 

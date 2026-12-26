@@ -175,7 +175,7 @@ test('[R2.1][R1.3][UF-515] закрытый зал: брони остаются 
   await c.saveRoom({ active: false });
   await loginUi(page, c.owner.phone, '/admin');
   await expect(page.getByText('Все залы закрыты для бронирования.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Забронировать' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Забронировать' })).toBeHidden();
   await openDay(page, c.date);
   await expect(block(page, 'Прежний Клиент')).toBeVisible();
   await expect(page.locator('.free')).toHaveCount(0);
@@ -192,8 +192,11 @@ test('[R2.1][R6.5][UF-502] календарь: шкала с целого час
   const today = await date.inputValue();
   await page.getByRole('button', { name: 'Предыдущий день' }).click();
   await expect(date).not.toHaveValue(today);
+  await expect(page.locator('.day-title')).not.toContainText('Сегодня');
   await page.getByRole('button', { name: 'Сегодня' }).click();
   await expect(date).toHaveValue(today);
+  await expect(page.locator('.day-title')).toContainText('Сегодня, '); // дата показана один раз, словами
+  await expect(page.getByRole('button', { name: 'Сегодня' })).toBeHidden();
   await openDay(page, c.date);
   await expect(page.locator('.head span').first()).toHaveText('09:00');
   await page.getByLabel('Адрес').selectOption('Без адреса');

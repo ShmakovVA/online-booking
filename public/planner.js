@@ -3,6 +3,7 @@ import {
   choice,
   field,
   fill,
+  fmt,
   form,
   h,
   hoursText,
@@ -24,7 +25,6 @@ import { copyWhenReady, toast, toastError } from './toast.js';
 const REFRESH_MS = 3000;
 const IDLE_REFRESH_MS = 20_000;
 const IDLE_AFTER_MS = 60_000;
-const DAY_MIN = 1440;
 let lastActive = Date.now();
 for (const event of ['pointerdown', 'keydown', 'visibilitychange']) {
   document.addEventListener(event, () => {
@@ -400,6 +400,14 @@ function shareSection(b) {
   );
 }
 
+/** «Сегодня, 26 декабря», «вс, 27 декабря», «пт, 1 января 2027 г.»: год только если он другой. */
+function dayName({ date, today }) {
+  const year = date.slice(0, 4) === today.slice(0, 4) ? undefined : 'numeric';
+  const show = (options) => fmt(Date.parse(date), 'UTC', options);
+  const day = show({ day: 'numeric', month: 'long', year });
+  return `${date === today ? 'Сегодня' : show({ weekday: 'short' })}, ${day}`;
+}
+
 /** Единый календарь. Обновляется сам: рядом могут работать другие администраторы, клиенты и внешняя система. */
 export function planner(b, rooms, initial, badge) {
   let day = initial;
@@ -440,9 +448,12 @@ export function planner(b, rooms, initial, badge) {
     else if (day.date < day.today) reason = 'Этот день уже прошёл.';
     else if (isClosed) reason = 'В этот день все залы закрыты.';
     note.hidden = freeRoom() !== undefined;
-    note.replaceChildren(h('p', {}, reason), dates.length > 0 ? nextDay(dates[0], go) : '');
-    book.disabled = freeRoom() === undefined;
-    today.disabled = day.date === day.today;
+    // «Сегодня» стоит рядом с главной кнопкой: «Забронировать» или «Ближайший свободный».
+    const actions = h('div', { className: 'day-actions' }, today, dates.length > 0 && nextDay(dates[0], go));
+    note.replaceChildren(h('p', {}, reason), actions);
+    if (note.hidden) book.before(today);
+    book.hidden = freeRoom() === undefined;
+    today.hidden = day.date === day.today;
   }
 
   function show(next) {
@@ -459,11 +470,8 @@ export function planner(b, rooms, initial, badge) {
     shown = view;
     badge.textContent = next.waiting.length > 0 ? String(next.waiting.length) : '';
     const visible = rooms.filter((r) => atPlace(r) && (r.active || next.bookings.some((x) => x.roomId === r.id)));
-    date.querySelector('input').value = next.date;
-    title.textContent = when(next.from + DAY_MIN * 30_000, b.timezone)
-      .split(', ')
-      .slice(0, 2)
-      .join(', ');
+    date.value = next.date;
+    title.textContent = dayName(next);
     const table = grid(b, visible, next, open);
     holder.replaceChildren(table);
     holder.hidden = !table;
@@ -503,7 +511,13 @@ export function planner(b, rooms, initial, badge) {
     show(next);
   };
   const go = (wanted) => load(wanted).catch(toastError);
-  const date = field('Дата', { type: 'date', onchange: (e) => e.target.value && go(e.target.value) });
+  // Дата видна один раз, словами. Поле лежит поверх прозрачным: нажатие открывает календарь устройства.
+  const date = h('input', {
+    type: 'date',
+    ariaLabel: 'Дата',
+    onchange: (e) => e.target.value && go(e.target.value),
+    onclick: (e) => matchMedia('(pointer: fine)').matches && e.target.showPicker?.(),
+  });
   const step = (text, label, days) =>
     h(
       'button',
@@ -537,11 +551,15 @@ export function planner(b, rooms, initial, badge) {
   const bar = h(
     'div',
     { className: 'planner-bar' },
-    step('←', 'Предыдущий день', -1),
-    date,
-    step('→', 'Следующий день', 1),
-    today,
+    h(
+      'div',
+      { className: 'day-nav' },
+      step('←', 'Предыдущий день', -1),
+      h('div', { className: 'day' }, title, date),
+      step('→', 'Следующий день', 1),
+    ),
     filter,
+    today,
     book,
   );
 
@@ -560,7 +578,7 @@ export function planner(b, rooms, initial, badge) {
   }, REFRESH_MS);
 
   return {
-    content: [h('section', { className: 'calendar' }, title, bar, note, holder), queue, shareSection(b)],
+    content: [h('section', { className: 'calendar' }, bar, note, holder), queue, shareSection(b)],
     refresh,
     /** Брони, о которых экран знает сейчас: открытый день и ожидающие подтверждения. */
     known: () => [...new Map([...day.waiting, ...day.bookings].map((x) => [x.id, x])).values()],

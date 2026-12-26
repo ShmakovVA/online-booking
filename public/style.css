@@ -208,8 +208,7 @@ body {
 
 header {
   display: flex;
-  flex-wrap: wrap;
-  gap: 4px 20px;
+  gap: 16px;
   align-items: center;
   min-height: 60px;
   padding: 6px max(20px, env(safe-area-inset-right)) 6px max(20px, env(safe-area-inset-left));
@@ -224,7 +223,12 @@ header {
   display: flex;
   gap: 12px;
   align-items: center;
+  min-width: 0;
   margin-right: auto;
+}
+
+.brand > :last-child {
+  min-width: 0;
 }
 
 a {
@@ -488,6 +492,48 @@ button:disabled {
   font-size: 14px;
 }
 
+.current {
+  display: block;
+  overflow: hidden;
+  color: var(--dust);
+  font-size: 13px;
+  font-weight: 400;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* Кружок с буквами бизнеса, поверх него прозрачный список. */
+.business {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  border: 1px solid var(--sun);
+  border-radius: 50%;
+  color: var(--sun);
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.business:focus-within {
+  outline: 3px solid var(--ice);
+  outline-offset: 2px;
+}
+
+.business select {
+  position: absolute;
+  inset: -1px;
+  width: 44px;
+  height: 44px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
 button.avatar {
   position: relative;
   overflow: hidden;
@@ -510,13 +556,6 @@ button.avatar {
 
 button.avatar:hover {
   background: #1b2740;
-}
-
-.business {
-  margin: 0 0 20px;
-  padding: 12px 16px;
-  font-size: 22px;
-  font-weight: 650;
 }
 
 .unseen {
@@ -668,6 +707,19 @@ input[type='date'] {
   padding-bottom: 8px;
 }
 
+/* «Сегодня» и ближайший свободный день в одну строку. */
+.day-actions {
+  display: flex;
+  gap: 10px;
+  align-items: stretch;
+  margin-top: 14px;
+}
+
+.day-actions .next-day {
+  flex: 0 1 auto;
+  margin: 0;
+}
+
 .day-note p,
 .nothing p {
   margin: 0;
@@ -714,7 +766,7 @@ input[type='date'] {
   }
 
   header {
-    gap: 0 16px;
+    gap: 12px;
     padding-inline: 16px;
     font-size: 15px;
   }
@@ -749,15 +801,52 @@ input[type='date'] {
 
 @media (width <= 360px) {
   header {
-    gap: 0 12px;
+    gap: 10px;
     padding-inline: 12px;
     font-size: 14px;
   }
 }
 
 /* ---- Календарь залов ---- */
+.day-nav {
+  display: flex;
+  flex: 0 1 380px;
+  gap: 10px;
+}
+
+/* Дата словами и прозрачное поле поверх неё. */
+.day {
+  position: relative;
+  display: grid;
+  flex: 1 1 0;
+  place-items: center;
+  min-width: 0;
+  min-height: 48px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+}
+
+.day:focus-within {
+  outline: 3px solid var(--ice);
+  outline-offset: 2px;
+}
+
+.day input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
 .day-title {
-  margin-bottom: 10px;
+  margin: 0;
+  padding: 4px 8px;
+  font-size: 17px;
+  text-align: center;
+  text-wrap: balance;
 }
 
 .day-title::first-letter {
@@ -1195,12 +1284,8 @@ progress {
     font-size: 13px;
   }
 
+  .day-nav,
   .planner-bar label {
-    flex-basis: 130px;
-  }
-
-  .planner-bar label:not(:first-of-type) {
-    order: 1;
     flex-basis: 100%;
     max-width: none;
   }

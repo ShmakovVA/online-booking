@@ -220,17 +220,18 @@ test('[N6][UF-1119] анимация спокойная и отключаетс�
 
 test('[N7][UF-1114] шапка в одну строку при 320 точках, выход в меню профиля', async ({ page, app }) => {
   await page.setViewportSize({ width: 320, height: 640 });
-  const c = await makeStudio(app.url);
+  const c = await makeStudio(app.url, {}, 'Школа танца и пластики на Большой Академической');
   const client = person('Константин', 'Константинопольский');
   await apiClient(app.url).book(c.slug, c.slot(12), client);
   for (const phone of [client.phone, c.owner.phone]) {
-    await loginUi(page, phone);
+    await loginUi(page, phone, phone === c.owner.phone ? '/admin' : '/my');
     const profile = page.getByRole('button', { name: 'Профиль' });
     await expect(profile).toBeVisible();
+    if (phone === c.owner.phone) await expect(page.locator('header .business')).toBeVisible();
     expect((await page.locator('header').boundingBox()).height).toBeLessThanOrEqual(64);
     const exit = page.getByRole('button', { name: 'Выйти' });
     await expect(exit).toBeHidden();
-    await expect(page.locator('header').getByRole('link')).toHaveText(['Аренда залов']); // только знак
+    await expect(page.locator('header').getByRole('link')).toHaveText([/^Аренда залов/]); // только знак
     await profile.click();
     await expect(page.locator('.menu').getByRole('link', { name: 'Мои брони' })).toBeVisible();
     await expect(exit).toBeInViewport({ ratio: 1 });
