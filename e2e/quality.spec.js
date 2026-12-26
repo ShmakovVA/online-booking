@@ -330,3 +330,31 @@ test('[P1][UF-1117] календарь с 30 залами и 300 бронями 
   await expect(page.locator('.block')).toHaveCount(300);
   expect(Date.now() - started).toBeLessThan(3000);
 });
+
+test('[N2][UF-1122] поля даты не вылезают из колонки и не налезают на соседей', async ({ page, app }) => {
+  const c = await makeStudio(app.url);
+  /** Пересечения видимых полей и кнопок внутри одного блока. */
+  const overlaps = (selector) =>
+    page.locator(selector).evaluate((root) => {
+      const items = [...root.querySelectorAll('input, select, button')].filter((el) => el.checkVisibility());
+      const boxes = items.map((el) => el.getBoundingClientRect());
+      const isCrossed = (a, b) =>
+        a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+      return boxes.filter((a, i) => boxes.some((b, j) => j > i && isCrossed(a, b))).length;
+    });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await loginUi(page, c.owner.phone, '/admin');
+  await expect(page.locator('.planner-bar')).toBeVisible();
+  expect(await overlaps('.planner-bar')).toBe(0);
+  // Настоящего Safari для iPhone в тестах нет, поэтому отдельно следим за самой причиной: системным видом поля.
+  const dates = page.locator('input[type=date]');
+  for (const look of await dates.evaluateAll((all) => all.map((el) => globalThis.getComputedStyle(el).appearance))) {
+    expect(look).toBe('none');
+  }
+  await openTab(page, 'Отчёт');
+  await expect(page.locator('.tile')).toHaveCount(4);
+  expect(await overlaps('.panel.report .pair')).toBe(0);
+  await openTab(page, 'Календарь');
+  await page.getByRole('button', { name: 'Забронировать' }).click();
+  expect(await overlaps('dialog form')).toBe(0);
+});
