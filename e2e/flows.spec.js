@@ -646,13 +646,15 @@ test('[R6.5][UF-413] адрес: выбрать готовый, переимен
     await c.admin.put(`/api/admin/rooms/${room.id}`, { ...room, location: 'Тверская, 1' });
   }
   await page.reload();
-  // коллега успел вернуть туда зал
+  const remove = section.getByRole('button', { name: 'Удалить: Арбат, 10' });
+  await expect(remove).toBeVisible();
+  // пока экран открыт, коллега вернул туда зал
   const [room] = (await c.state()).rooms;
   await c.admin.put(`/api/admin/rooms/${room.id}`, { ...room, location: 'Арбат, 10' });
-  await section.getByRole('button', { name: 'Удалить: Арбат, 10' }).click();
+  await remove.click();
   await expectToast(page, 'Сначала перенесите залы на другой адрес');
   await c.admin.put(`/api/admin/rooms/${room.id}`, { ...room, version: room.version + 1 });
-  await section.getByRole('button', { name: 'Удалить: Арбат, 10' }).click();
+  await remove.click();
   await expectToast(page, 'Адрес удалён: Арбат, 10');
   await expect(section.locator('.row')).toHaveCount(1);
 });
