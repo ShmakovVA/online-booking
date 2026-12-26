@@ -28,8 +28,8 @@ export const bookingData = (b, business) => ({
 export const fullBooking = (db, id) =>
   db
     .prepare(
-      `SELECT b.*, r.name AS room_name, r.location, u.phone FROM bookings b
-       JOIN rooms r ON r.id = b.room_id JOIN users u ON u.id = b.client_id WHERE b.id = ?`,
+      `SELECT b.*, r.name AS room_name, COALESCE(l.name, '') AS location, u.phone FROM bookings b
+       JOIN rooms r ON r.id = b.room_id LEFT JOIN locations l ON l.id = r.location_id JOIN users u ON u.id = b.client_id WHERE b.id = ?`,
     )
     .get(id);
 

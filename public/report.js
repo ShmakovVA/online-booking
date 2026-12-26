@@ -39,7 +39,7 @@ export function reportPanel(b, today) {
         from: from.querySelector('input').value,
         to: to.querySelector('input').value,
       });
-      const { rooms, total } = await api(`/admin/report?${query}`);
+      const { rooms, locations, total } = await api(`/admin/report?${query}`);
       result.replaceChildren(
         h(
           'div',
@@ -49,6 +49,13 @@ export function reportPanel(b, today) {
           tile('Броней', String(total.bookings)),
           tile('Загрузка', `${total.load}%`),
         ),
+        ...(locations.length > 1
+          ? [
+              h('h3', {}, 'По адресам'),
+              ...locations.map((l) => row({ ...l, name: l.name || 'Без адреса' })),
+              h('h3', {}, 'По залам'),
+            ]
+          : []),
         ...rooms.map((r) => row(r)),
       );
     } catch (error) {

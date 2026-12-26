@@ -4,6 +4,22 @@ import { listRooms } from './rooms.js';
 
 const MAX_DAYS = 366;
 
+const percent = (minutes, openMinutes) => (openMinutes ? Math.round((minutes / openMinutes) * 100) : 0);
+
+/** Итог по нескольким залам: загрузка считается от общего рабочего времени, а не как среднее процентов. */
+function summary(rooms) {
+  const sum = (key) => rooms.reduce((total, r) => total + r[key], 0);
+  const [minutes, openMinutes] = [sum('minutes'), sum('openMinutes')];
+  return {
+    bookings: sum('bookings'),
+    minutes,
+    openMinutes,
+    load: percent(minutes, openMinutes),
+    revenue: sum('revenue'),
+    paid: sum('paid'),
+  };
+}
+
 /** Модуль «Отчёт»: выручка и загрузка залов за период. Только читает данные аренды. @type {import('../app.js').Module} */
 export const report = ({ db, access }) => ({
   routes: [
@@ -40,7 +56,6 @@ export const report = ({ db, access }) => ({
             const openMinutes = weekdays
               .map((day) => room.hours[day] ?? [0, 0])
               .reduce((total, [open, close]) => total + close - open, 0);
-            const load = openMinutes ? Math.round((minutes / openMinutes) * 100) : 0;
             return {
               id: room.id,
               name: room.name,
@@ -48,20 +63,17 @@ export const report = ({ db, access }) => ({
               bookings,
               minutes,
               openMinutes,
-              load,
+              load: percent(minutes, openMinutes),
               revenue,
               paid,
             };
           });
-        const sum = (key) => rooms.reduce((total, r) => total + r[key], 0);
-        const total = {
-          bookings: sum('bookings'),
-          minutes: sum('minutes'),
-          revenue: sum('revenue'),
-          paid: sum('paid'),
+        const byLocation = Map.groupBy(rooms, (r) => r.location);
+        return {
+          rooms,
+          locations: [...byLocation].map(([name, own]) => ({ name, rooms: own.length, ...summary(own) })),
+          total: summary(rooms),
         };
-        const open = sum('openMinutes');
-        return { rooms, total: { ...total, load: open ? Math.round((total.minutes / open) * 100) : 0 } };
       },
     ],
   ],

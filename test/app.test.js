@@ -174,7 +174,7 @@ test('[N4] запись на приём из версии 3 становится
   const old = openDatabase(':memory:');
   // Возвращаем базу к виду версии 3, которая работала на живом сайте.
   old.exec(`DROP TABLE inbound_events; DROP TABLE webhook_events; DROP TABLE bookings; DROP TABLE promo_codes;
-    DROP TABLE rooms; DROP TABLE business_admins; DROP TABLE businesses;
+    DROP TABLE rooms; DROP TABLE locations; DROP TABLE business_admins; DROP TABLE businesses;
     ALTER TABLE google_sessions DROP COLUMN picture; UPDATE meta SET value = '3'`);
   old.exec(readFileSync('test/fixtures/schema-v3.sql', 'utf8'));
   old.exec(`INSERT INTO bookings (id, calendar_id, client_id, first_name, last_name, starts_at, seat, created_at)
@@ -215,6 +215,57 @@ test('[N4] запись на приём из версии 3 становится
 
   old.exec("UPDATE meta SET value = '99'");
   assert.throws(() => migrate(old), /другой версией/);
+  old.close();
+});
+
+test('[N4][R6.5] адреса из версии 6 становятся отдельным списком, брони и залы целы', async () => {
+  const old = openDatabase(':memory:');
+  const oldApp = createApp(old);
+  const call = (path, body) =>
+    oldApp.fetch(
+      new Request(`http://localhost/api${path}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      }),
+    );
+  for (const phone of ['+79000000031', '+79000000032']) {
+    await call('/auth/register', { ...person(), phone, businessName: 'Студия' });
+  }
+  // Возвращаем таблицу залов к виду версии 6, которая работала на живом сайте.
+  old.exec(`DROP TRIGGER own_location_insert; DROP TRIGGER own_location_update; DROP INDEX ix_room_location;
+    ALTER TABLE rooms DROP COLUMN location_id; DROP TABLE locations;
+    ALTER TABLE rooms ADD COLUMN location TEXT NOT NULL DEFAULT ''; UPDATE meta SET value = '6'`);
+  const add = old.prepare(
+    "INSERT INTO rooms (business_id, name, hours, min_minutes, price, location) VALUES (?,?,'{}',60,100,?)",
+  );
+  for (const [business, name, address] of [
+    [1, 'А', 'Арбат, 10'],
+    [1, 'Б', 'Арбат, 10'],
+    [1, 'В', ''],
+    [2, 'Г', 'Арбат, 10'],
+  ]) {
+    add.run(business, name, address);
+  }
+  old.exec(`INSERT INTO bookings (business_id, room_id, client_id, first_name, last_name, starts_at, ends_at, status, price,
+    quote, source, created_at) VALUES (1, 1, 1, 'А', 'Б', 1, 2, 'new', 5, '{}', 'client', 1)`);
+  migrate(old);
+  migrate(old);
+  assert.deepEqual(
+    listRooms(old, 1).map((r) => [r.name, r.location, r.price]),
+    [
+      ['В', '', 100],
+      ['А', 'Арбат, 10', 100],
+      ['Б', 'Арбат, 10', 100],
+    ],
+  );
+  assert.equal(listRooms(old, 2)[0].location, 'Арбат, 10');
+  assert.equal(old.prepare('SELECT COUNT(*) AS n FROM locations').get().n, 2); // у каждой компании свой адрес
+  assert.equal(old.prepare('SELECT COUNT(*) AS n FROM bookings').get().n, 1);
+  assert.equal(old.prepare('PRAGMA foreign_key_check').all().length, 0);
+  // зал нельзя отнести к адресу другой компании даже в обход кода
+  const foreign = old.prepare('SELECT id FROM locations WHERE business_id = 2').get().id;
+  assert.throws(() => old.prepare('UPDATE rooms SET location_id = ? WHERE id = 1').run(foreign), /foreign location/);
   old.close();
 });
 

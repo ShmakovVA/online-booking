@@ -617,3 +617,58 @@ test('[R6.5][UF-614] клиент отбирает залы без адреса'
   await expect(rooms).toHaveCount(1);
   await expect(rooms).toContainText('Без улицы');
 });
+
+test('[R6.5][UF-413] адрес: выбрать готовый, переименовать у всех залов сразу, удалить ненужный', async ({
+  page,
+  app,
+}) => {
+  const c = await makeStudio(app.url, { location: 'Арбат, 1' });
+  await c.admin.post('/api/admin/rooms', { ...ROOM, name: 'Лофт', location: 'Арбат, 1' });
+  await loginUi(page, c.owner.phone, '/admin');
+  await openTab(page, 'Залы');
+  await page.getByRole('button', { name: 'Добавить зал' }).click();
+  await expect(dialogOf(page).locator('datalist option')).toHaveCount(1); // готовый адрес подсказан один раз
+  await page.keyboard.press('Escape');
+
+  const section = box(page, 'Адреса');
+  await expect(section.locator('.row')).toHaveText(/Арбат, 1Залов: 2/);
+  await expect(section.getByRole('button', { name: 'Удалить' })).toHaveCount(0); // адрес занят
+  await section.getByRole('button', { name: 'Переименовать: Арбат, 1' }).click();
+  await dialogOf(page).getByLabel('Адрес').fill('Арбат, 10');
+  await dialogOf(page).getByRole('button', { name: 'Сохранить' }).click();
+  await expectToast(page, 'Адрес сохранён: Арбат, 10');
+  await expect(box(page, 'Залы и тарифы').getByText(/Арбат, 10/)).toHaveCount(2);
+  const { rooms } = (await apiClient(app.url).get(`/api/businesses/${c.slug}`)).data;
+  expect(rooms.map((r) => r.location)).toEqual(['Арбат, 10', 'Арбат, 10']);
+
+  // залы переехали: прежний адрес можно удалить
+  for (const room of (await c.state()).rooms) {
+    await c.admin.put(`/api/admin/rooms/${room.id}`, { ...room, location: 'Тверская, 1' });
+  }
+  await page.reload();
+  // коллега успел вернуть туда зал
+  const [room] = (await c.state()).rooms;
+  await c.admin.put(`/api/admin/rooms/${room.id}`, { ...room, location: 'Арбат, 10' });
+  await section.getByRole('button', { name: 'Удалить: Арбат, 10' }).click();
+  await expectToast(page, 'Сначала перенесите залы на другой адрес');
+  await c.admin.put(`/api/admin/rooms/${room.id}`, { ...room, version: room.version + 1 });
+  await section.getByRole('button', { name: 'Удалить: Арбат, 10' }).click();
+  await expectToast(page, 'Адрес удалён: Арбат, 10');
+  await expect(section.locator('.row')).toHaveCount(1);
+});
+
+test('[R6.5][R6.4][UF-812] отчёт показывает итоги по адресам, если их несколько', async ({ page, app }) => {
+  const c = await makeStudio(app.url, { location: 'Арбат, 10' });
+  await loginUi(page, c.owner.phone, '/admin');
+  await openTab(page, 'Отчёт');
+  await expect(page.locator('.report-row')).toHaveCount(1);
+  await expect(page.getByRole('heading', { name: 'По адресам' })).toHaveCount(0);
+  await c.admin.post('/api/admin/rooms', { ...ROOM, name: 'Без улицы' });
+  await c.adminBook(12, { minutes: 120 });
+  await page.reload();
+  await page.getByLabel('С', { exact: true }).fill(c.date);
+  await page.getByLabel('По', { exact: true }).fill(c.date);
+  await expect(page.getByRole('heading', { name: 'По адресам' })).toBeVisible();
+  await expect(page.locator('.report-row').filter({ hasText: 'Арбат, 10' })).toContainText(/2\s000/);
+  await expect(page.locator('.report-row').filter({ hasText: 'Без адреса' })).toContainText('Загрузка 0%');
+});

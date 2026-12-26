@@ -206,12 +206,27 @@ function roomForm(b, rooms, room, done) {
         h('input', { type: 'checkbox', checked: state.active, onchange: (e) => (state.active = e.target.checked) }),
         h('span', {}, 'Открыт для бронирования'),
       );
+    // Готовые адреса подсказываются, новый можно просто ввести.
+    const addressField = field('Адрес (необязательно)', {
+      maxLength: 100,
+      value: state.location,
+      oninput: text('location'),
+    });
+    const known = [...new Set(rooms.map((r) => r.location).filter(Boolean))];
+    addressField.append(
+      h(
+        'datalist',
+        { id: 'addresses' },
+        known.map((value) => h('option', { value })),
+      ),
+    );
+    addressField.querySelector('input').setAttribute('list', 'addresses');
     box.replaceChildren(
       form(
         [
           copyFrom,
           field('Название зала', { required: true, maxLength: 60, value: state.name, oninput: text('name') }),
-          field('Адрес (необязательно)', { maxLength: 100, value: state.location, oninput: text('location') }),
+          addressField,
           h(
             'div',
             { className: 'pair' },
@@ -255,7 +270,57 @@ const hoursSummary = (hours) => {
   return `${days.length === 7 ? 'каждый день' : days.map(([d]) => DAYS[Number(d) - 1]).join(', ')}, ${range}`;
 };
 
-export function roomsPanel(b, rooms, promos, reload) {
+/** Адреса бизнеса: переименование сразу меняет их у всех залов, у клиентов и в отчёте. */
+function addressSection(b, locations, reload) {
+  const url = (l, action = '') => `/admin/locations/${l.id}${action}?business=${b.slug}`;
+  const rename = (l) => {
+    const dialog = openDialog(
+      'Адрес',
+      form(
+        [field('Адрес', { name: 'name', required: true, maxLength: 100, value: l.name })],
+        'Сохранить',
+        async (d) => {
+          await post(url(l), d);
+          dialog.close();
+          await reload();
+          toast(`Адрес сохранён: ${d.name}`);
+        },
+      ),
+    );
+  };
+  const erase = async (l) => {
+    try {
+      await post(url(l, '/remove'));
+      await reload();
+      toast(`Адрес удалён: ${l.name}`);
+    } catch (error) {
+      toast(error.message);
+    }
+  };
+  const button = (text, l, onclick) =>
+    h('button', { type: 'button', className: 'plain small', ariaLabel: `${text}: ${l.name}`, onclick }, text);
+  return h(
+    'section',
+    {},
+    h('h2', {}, 'Адреса'),
+    locations.map((l) =>
+      h(
+        'div',
+        { className: 'row' },
+        h('div', {}, l.name, h('div', { className: 'muted' }, `Залов: ${l.rooms}`)),
+        h(
+          'div',
+          { className: 'row-actions' },
+          l.rooms === 0 && button('Удалить', l, () => erase(l)),
+          button('Переименовать', l, () => rename(l)),
+        ),
+      ),
+    ),
+    h('p', { className: 'muted' }, 'Новый адрес появляется здесь, когда вы указываете его в настройках зала.'),
+  );
+}
+
+export function roomsPanel(b, { rooms, locations, promos }, reload) {
   const edit = (room) => {
     const dialog = openDialog(
       room ? room.name : 'Новый зал',
@@ -327,6 +392,7 @@ export function roomsPanel(b, rooms, promos, reload) {
       ),
       rooms.map((r) => row(r)),
     ),
+    locations.length > 0 ? addressSection(b, locations, reload) : '',
     h(
       'section',
       {},

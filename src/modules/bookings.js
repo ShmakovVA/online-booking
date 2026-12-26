@@ -292,11 +292,12 @@ export function cancelSeries(db, emit, scope, bookingId, context) {
 }
 
 const VIEW = `
-  SELECT b.id, b.room_id AS roomId, r.name AS roomName, r.location, b.starts_at AS startsAt, b.ends_at AS endsAt,
+  SELECT b.id, b.room_id AS roomId, r.name AS roomName, COALESCE(l.name, '') AS location, b.starts_at AS startsAt, b.ends_at AS endsAt,
          b.status, b.payment_status AS paymentStatus, b.price, b.quote, b.promo, b.comment, b.source,
          b.first_name AS firstName, b.last_name AS lastName, u.phone, b.series_id AS seriesId, b.version,
          b.external_id AS externalId, a.first_name || ' ' || a.last_name AS createdBy
   FROM bookings b JOIN rooms r ON r.id = b.room_id JOIN users u ON u.id = b.client_id
+  LEFT JOIN locations l ON l.id = r.location_id
   LEFT JOIN users a ON a.id = b.created_by`;
 
 /** Брони, которые задевают отрезок времени, во всех залах бизнеса. */
@@ -321,8 +322,9 @@ export const clientBookings = (db, userId) =>
   db
     .prepare(
       `SELECT b.id, b.starts_at AS startsAt, b.ends_at AS endsAt, b.status, b.payment_status AS paymentStatus, b.price,
-              r.name AS roomName, r.location, c.slug, c.timezone, c.name AS title
+              r.name AS roomName, COALESCE(l.name, '') AS location, c.slug, c.timezone, c.name AS title
        FROM bookings b JOIN businesses c ON c.id = b.business_id JOIN rooms r ON r.id = b.room_id
+       LEFT JOIN locations l ON l.id = r.location_id
        WHERE b.client_id = ? ORDER BY b.starts_at`,
     )
     .all(userId);

@@ -2,7 +2,7 @@ import { addDays, dayStart, localTime, parseDate } from '../../public/time.js';
 import * as auth from '../auth.js';
 import { HttpError } from '../errors.js';
 import * as bookings from './bookings.js';
-import { createRooms, listRooms, updateRoom } from './rooms.js';
+import { createRooms, listLocations, listRooms, removeLocation, renameLocation, updateRoom } from './rooms.js';
 
 /** Модуль «Аренда залов»: залы, тарифы, календарь, брони и промокоды. @type {import('../app.js').Module} */
 export const rental = ({ db, emit, google, businesses, access, need }) => {
@@ -51,6 +51,7 @@ export const rental = ({ db, emit, google, businesses, access, need }) => {
               isOwner: b.owner_id === context.user.id,
             },
             rooms: listRooms(db, b.id),
+            locations: listLocations(db, b.id),
             admins: businesses.admins(b),
             promos: promos(b.id),
             day: day(b, context.query.get('date'), context.now),
@@ -72,6 +73,22 @@ export const rental = ({ db, emit, google, businesses, access, need }) => {
         /^\/api\/admin\/rooms\/(\d+)$/,
         (context) => {
           updateRoom(db, access(context).business.id, context.params[0], context.body);
+          return { ok: true };
+        },
+      ],
+      [
+        'POST',
+        /^\/api\/admin\/locations\/(\d+)$/,
+        (context) => {
+          renameLocation(db, access(context).business.id, Number(context.params[0]), context.body.name);
+          return { ok: true };
+        },
+      ],
+      [
+        'POST',
+        /^\/api\/admin\/locations\/(\d+)\/remove$/,
+        (context) => {
+          removeLocation(db, access(context).business.id, Number(context.params[0]));
           return { ok: true };
         },
       ],

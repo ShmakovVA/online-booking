@@ -384,7 +384,7 @@ test('[R6.4][UF-808] отчёт совпадает с ручным расчёт�
   const { rooms, total } = (await report(c.date, c.date)).data;
   // открыто 12 часов, занято 3,5: загрузка 29%
   expect(rooms[0]).toMatchObject({ bookings: 2, minutes: 210, openMinutes: 720, load: 29, revenue: 3500, paid: 2000 });
-  expect(total).toEqual({ bookings: 2, minutes: 210, revenue: 3500, paid: 2000, load: 29 });
+  expect(total).toEqual({ bookings: 2, minutes: 210, openMinutes: 720, revenue: 3500, paid: 2000, load: 29 });
   for (const [from, to] of [
     ['x', c.date],
     [c.date, '2020-01-01'],
@@ -395,12 +395,13 @@ test('[R6.4][UF-808] отчёт совпадает с ручным расчёт�
 });
 
 test('[A2][N3][UF-1009] данные другой компании недоступны ни одним запросом', async ({ app }) => {
-  const c = await makeStudio(app.url);
+  const c = await makeStudio(app.url, { location: 'Арбат, 10' });
   const { bookingId } = (await apiClient(app.url).book(c.slug, c.slot(12))).data;
   const evil = await makeStudio(app.url, {}, 'Чужая');
   const q = `?business=${c.slug}`;
   const slot = { ...person(), ...c.slot(15), version: 1 };
   const room = (await c.state()).rooms[0];
+  const locationId = (await c.state()).locations[0].id;
   /** Маршруты администратора: с чужим бизнесом в адресе 403, с чужим номером в своём бизнесе 404. */
   const calls = [
     ['GET', '/api/admin'],
@@ -415,6 +416,8 @@ test('[A2][N3][UF-1009] данные другой компании недост�
     ['POST', '/api/admin/admins'],
     ['POST', '/api/admin/rooms'],
     ['PUT', `/api/admin/rooms/${c.roomId}`, room],
+    ['POST', `/api/admin/locations/${locationId}`, { name: 'Х' }],
+    ['POST', `/api/admin/locations/${locationId}/remove`],
     ['POST', '/api/admin/promos', { code: 'X', percent: 5 }],
     ['POST', '/api/admin/promos/remove'],
     ['POST', '/api/admin/bookings', slot],
@@ -531,4 +534,37 @@ test('[R4.2][UF-618] даты вне срока бронирования зам�
     expect(data.date).toBe(data.today);
     expect(Date.parse(data.lastDate) - Date.parse(data.today)).toBe(59 * DAY);
   }
+});
+
+test('[R6.5][R6.4][UF-811] отчёт по адресам: выручка и загрузка складываются из залов', async ({ app }) => {
+  const c = await makeStudio(app.url, { location: 'Арбат, 10' });
+  const room = { name: 'Зал', hours: hours(10, 22), minMinutes: 60, price: 2000 };
+  const [second] = (await c.admin.post('/api/admin/rooms', { ...room, location: 'Арбат, 10' })).data.roomIds;
+  const [third] = (await c.admin.post('/api/admin/rooms', room)).data.roomIds;
+  await c.adminBook(12, { minutes: 180 });
+  await c.adminBook(12, { roomId: second, minutes: 180 });
+  await c.adminBook(12, { roomId: third });
+  const { locations, total } = (await c.admin.get(`/api/admin/report?from=${c.date}&to=${c.date}`)).data;
+  expect(locations.map((l) => [l.name, l.rooms, l.revenue, l.load])).toEqual([
+    ['', 1, 2000, 8],
+    ['Арбат, 10', 2, 9000, 25], // 6 часов из 24
+  ]);
+  expect(total).toMatchObject({ revenue: 11_000, bookings: 3, load: 19 }); // 7 часов из 36
+});
+
+test('[R6.5][M4][UF-412] адрес: пустой, повторный, занятый залами; старая форма зала не вернёт прежнее название', async ({
+  app,
+}) => {
+  const c = await makeStudio(app.url, { location: 'Арбат, 10' });
+  await c.admin.post('/api/admin/rooms', { ...(await c.state()).rooms[0], name: 'Лофт', location: 'Тверская, 1' });
+  const { rooms, locations } = await c.state();
+  const [arbat, tverskaya] = ['Арбат, 10', 'Тверская, 1'].map((name) => locations.find((l) => l.name === name));
+  const rename = (name) => c.admin.post(`/api/admin/locations/${arbat.id}`, { name });
+  for (const bad of ['', '  ', null, 5]) expect((await rename(bad)).status).toBe(400);
+  expect((await rename(tverskaya.name)).status).toBe(409);
+  expect((await c.admin.post(`/api/admin/locations/${arbat.id}/remove`)).status).toBe(409);
+  expect((await rename('Старый Арбат, 10')).status).toBe(200);
+  const stale = rooms.find((r) => r.id === c.roomId);
+  expect((await c.admin.put(`/api/admin/rooms/${c.roomId}`, stale)).status).toBe(409);
+  expect((await c.state()).locations.map((l) => l.name)).toEqual(['Старый Арбат, 10', 'Тверская, 1']);
 });

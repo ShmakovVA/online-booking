@@ -50,11 +50,17 @@ CREATE TABLE IF NOT EXISTS business_admins (
   last_name TEXT NOT NULL,
   PRIMARY KEY (business_id, user_id)
 );
+-- Адрес, по которому находятся залы. Переименование сразу видно у всех его залов.
+CREATE TABLE IF NOT EXISTS locations (
+  id INTEGER PRIMARY KEY,
+  business_id INTEGER NOT NULL REFERENCES businesses(id),
+  name TEXT NOT NULL,
+  UNIQUE (business_id, name)
+);
 CREATE TABLE IF NOT EXISTS rooms (
   id INTEGER PRIMARY KEY,
   business_id INTEGER NOT NULL REFERENCES businesses(id),
   name TEXT NOT NULL,
-  location TEXT NOT NULL DEFAULT '',
   hours TEXT NOT NULL,                -- {"1":[540,1320]}: день недели и минуты от полуночи
   min_minutes INTEGER NOT NULL,
   price INTEGER NOT NULL,             -- рублей за час, если не подошло ни одно правило
@@ -62,6 +68,7 @@ CREATE TABLE IF NOT EXISTS rooms (
   discounts TEXT NOT NULL DEFAULT '[]', -- [{minutes,percent}] за длительность
   active INTEGER NOT NULL DEFAULT 1,
   version INTEGER NOT NULL DEFAULT 0, -- растёт при каждом сохранении: защита от потерянных правок
+  location_id INTEGER REFERENCES locations(id), -- NULL: адрес не указан
   UNIQUE (id, business_id)
 );
 CREATE TABLE IF NOT EXISTS promo_codes (
@@ -95,6 +102,17 @@ CREATE TABLE IF NOT EXISTS bookings (
   CHECK (ends_at > starts_at),
   FOREIGN KEY (room_id, business_id) REFERENCES rooms(id, business_id) -- бронь не может попасть в чужой зал
 );
+-- Зал нельзя отнести к адресу другой компании.
+CREATE TRIGGER IF NOT EXISTS own_location_insert BEFORE INSERT ON rooms WHEN NEW.location_id IS NOT NULL
+BEGIN
+  SELECT RAISE(ABORT, 'foreign location') WHERE NOT EXISTS (
+    SELECT 1 FROM locations WHERE id = NEW.location_id AND business_id = NEW.business_id);
+END;
+CREATE TRIGGER IF NOT EXISTS own_location_update BEFORE UPDATE OF location_id ON rooms WHEN NEW.location_id IS NOT NULL
+BEGIN
+  SELECT RAISE(ABORT, 'foreign location') WHERE NOT EXISTS (
+    SELECT 1 FROM locations WHERE id = NEW.location_id AND business_id = NEW.business_id);
+END;
 -- Второй рубеж защиты: даже при ошибке в коде база не примет пересекающиеся брони одного зала.
 -- Бронь не длиннее суток, поэтому проверяется только соседний отрезок, а не вся история зала.
 CREATE TRIGGER IF NOT EXISTS no_overlap_insert BEFORE INSERT ON bookings WHEN NEW.status <> 'cancelled'
@@ -120,6 +138,7 @@ CREATE INDEX IF NOT EXISTS ix_admin ON business_admins(user_id);
 CREATE INDEX IF NOT EXISTS ix_google ON users(google_sub);
 CREATE INDEX IF NOT EXISTS ix_owner ON businesses(owner_id);
 CREATE INDEX IF NOT EXISTS ix_room ON rooms(business_id);
+CREATE INDEX IF NOT EXISTS ix_room_location ON rooms(location_id);
 -- Исходящие события (transactional outbox): пишутся в одной транзакции с изменением брони.
 CREATE TABLE IF NOT EXISTS webhook_events (
   id TEXT PRIMARY KEY,
@@ -152,7 +171,7 @@ CREATE TABLE IF NOT EXISTS inbound_events (
 CREATE INDEX IF NOT EXISTS ix_inbound ON inbound_events(business_id, received_at);
 `;
 
-const VERSION = '6';
+const VERSION = '7';
 
 /**
  * SQLite не умеет снимать UNIQUE со столбца, а удалить таблицу, на которую ссылаются, нельзя.
@@ -229,12 +248,31 @@ function calendarsToRooms(db) {
 }
 
 /**
+ * Адрес был текстом у каждого зала, теперь это отдельная запись. База старше версии 6 приходит сюда уже с новыми
+ * таблицами: их создал предыдущий шаг.
+ * @param {Db} db
+ */
+function addressesToTable(db) {
+  const { sql } = db.prepare("SELECT sql FROM sqlite_master WHERE name = 'rooms'").get();
+  if (!sql.includes('location TEXT')) return;
+  db.exec(/CREATE TABLE IF NOT EXISTS locations \([^;]+;/.exec(SCHEMA)[0]);
+  db.exec(
+    "INSERT INTO locations (business_id, name) SELECT DISTINCT business_id, location FROM rooms WHERE location <> ''",
+  );
+  db.exec('ALTER TABLE rooms ADD COLUMN location_id INTEGER REFERENCES locations(id)');
+  db.exec(`UPDATE rooms SET location_id =
+    (SELECT id FROM locations l WHERE l.business_id = rooms.business_id AND l.name = rooms.location)`);
+  db.exec('ALTER TABLE rooms DROP COLUMN location');
+}
+
+/**
  * Как перевести базу предыдущей версии на следующую без потери данных. @type {Record<string, (db: Db) => void>}
  */
 const UPGRADES = {
   3: (db) => db.exec('ALTER TABLE google_sessions ADD COLUMN picture TEXT'),
   4: allowSeveralCalendars,
   5: calendarsToRooms,
+  6: addressesToTable,
 };
 
 /**

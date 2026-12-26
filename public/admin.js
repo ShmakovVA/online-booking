@@ -221,7 +221,7 @@ export async function admin(me, slug = '') {
     return openBusiness(me, ''); // ссылка на бизнес, к которому доступа больше нет
   }
   followHistory(me);
-  const { business: b, businesses, rooms, admins, promos, day } = data;
+  const { business: b, businesses, rooms, admins, day } = data;
   const reload = () => admin(me, b.slug);
   const heading = headingSection(me, businesses, b);
   if (rooms.length === 0) {
@@ -246,7 +246,7 @@ export async function admin(me, slug = '') {
     'Разделы бизнеса',
     [
       { id: 'calendar', title: 'Календарь', badge, content: calendar.content },
-      { id: 'rooms', title: 'Залы', content: roomsPanel(b, rooms, promos, reload) },
+      { id: 'rooms', title: 'Залы', content: roomsPanel(b, data, reload) },
       { id: 'report', title: 'Отчёт', content: report.content },
       { id: 'link', title: 'Связь', content: link.content },
       { id: 'team', title: 'Бизнес', content: [settingsSection(b, reload), adminsSection(b, admins, reload)] },

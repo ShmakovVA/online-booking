@@ -963,6 +963,12 @@ fieldset > :not(legend) {
   margin: 0;
 }
 
+.row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .second {
   margin-top: 28px;
 }
@@ -1036,6 +1042,11 @@ button.room[aria-pressed='true'] {
 }
 
 /* ---- Отчёт ---- */
+h3 {
+  margin: 24px 0 4px;
+  font-size: 17px;
+}
+
 .tiles {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
