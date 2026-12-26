@@ -1,13 +1,25 @@
 import { api, field, h, hoursText, money } from './dom.js';
 import { addDays } from './time.js';
+import { toastError } from './toast.js';
 
 /** Отчёт загружается, когда раздел открыт, поэтому не тормозит календарь. */
 export function reportPanel(b, today) {
   const result = h('div', { ariaLive: 'polite' });
   const month = today.slice(0, 8);
   const nextMonth = addDays(`${month}01`, 31).slice(0, 8) + '01';
-  const from = field('С', { type: 'date', required: true, value: `${month}01`, onchange: () => load() });
-  const to = field('По', { type: 'date', required: true, value: addDays(nextMonth, -1), onchange: () => load() });
+  const from = field('С', { type: 'date', required: true, value: `${month}01`, onchange: () => follow(from, to) });
+  const to = field('По', {
+    type: 'date',
+    required: true,
+    value: addDays(nextMonth, -1),
+    onchange: () => follow(to, from),
+  });
+  /** Начало периода не позже конца: вторая дата подтягивается за изменённой. */
+  function follow(changed, other) {
+    const [first, last] = [from, to].map((x) => x.querySelector('input').value);
+    if (first > last && last) other.querySelector('input').value = changed.querySelector('input').value;
+    load();
+  }
   const tile = (label, value) =>
     h('div', { className: 'tile' }, h('div', { className: 'muted' }, label), h('strong', {}, value));
   const row = (r) =>
@@ -59,7 +71,8 @@ export function reportPanel(b, today) {
         ...rooms.map((r) => row(r)),
       );
     } catch (error) {
-      result.replaceChildren(h('p', { className: 'error' }, error.message));
+      result.replaceChildren();
+      toastError(error);
     }
   }
   const section = h(

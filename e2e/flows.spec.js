@@ -9,6 +9,7 @@ import {
   confirmCode,
   dialogOf,
   expect,
+  expectError,
   expectToast,
   fillPerson,
   hours,
@@ -60,10 +61,11 @@ test('[M5][UF-306] владелец закрывает доступ коллег
 
   // у коллеги экран ещё открыт, но сделать он уже ничего не может
   await other.getByRole('button', { name: 'Забронировать' }).click();
-  await expect(dialogOf(other).getByText('Нет доступа к этому бизнесу')).toBeVisible();
-  await fillPerson(dialogOf(other), person());
-  await dialogOf(other).getByRole('button', { name: 'Забронировать' }).click();
-  await expect(dialogOf(other).getByRole('alert')).toHaveText('Нет доступа к этому бизнесу');
+  await expectError(other, 'Нет доступа к этому бизнесу');
+  await expect(dialogOf(other).getByText('Свободное время не загрузилось.')).toBeVisible();
+  await expect(dialogOf(other).getByRole('button', { name: 'Забронировать' })).toBeHidden();
+  await dialogOf(other).getByRole('button', { name: 'Повторить' }).click();
+  await expectError(other, 'Нет доступа к этому бизнесу');
   expect(await c.bookings()).toEqual([]);
 });
 
@@ -122,7 +124,7 @@ test('[R1.4][UF-404] зал без единого рабочего дня не �
   for (const d of ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс']) await form.getByLabel(d, { exact: true }).uncheck();
   await form.getByRole('button', { name: 'Одинаково для всех рабочих дней' }).click(); // нечего копировать
   await form.getByRole('button', { name: 'Сохранить' }).click();
-  await expect(form.getByRole('alert')).toHaveText('Выберите хотя бы один рабочий день');
+  await expect(page.getByRole('alert')).toHaveText('Выберите хотя бы один рабочий день');
 });
 
 test('[R3.2][R3.3][UF-407] тариф и скидку можно изменить и убрать', async ({ page, app }) => {
@@ -161,7 +163,7 @@ test('[R6.1][UF-802] промокод без предела, повторное 
   await expect(section.locator('.row')).toContainText('Использован: 0');
   await code.fill('ЛЕТО');
   await add.click();
-  await expect(section.getByRole('alert')).toHaveText('Такой промокод уже есть');
+  await expect(page.getByRole('alert')).toHaveText('Такой промокод уже есть');
   answer(page, false);
   await section.getByRole('button', { name: 'Удалить промокод ЛЕТО' }).click();
   await expect(section.locator('.row')).toHaveCount(1);
@@ -172,7 +174,7 @@ test('[R2.1][R1.3][UF-515] закрытый зал: брони остаются 
   await c.adminBook(12, person('Прежний', 'Клиент'));
   await c.saveRoom({ active: false });
   await loginUi(page, c.owner.phone, '/admin');
-  await expect(page.getByText('В этот день все залы закрыты.')).toBeVisible(); // сегодня броней нет
+  await expect(page.getByText('Все залы закрыты для бронирования.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Забронировать' })).toBeDisabled();
   await openDay(page, c.date);
   await expect(block(page, 'Прежний Клиент')).toBeVisible();
@@ -251,11 +253,13 @@ test('[R2.4][UF-516] время, которого нет из-за перево�
   const c = await makeStudio(app.url, { hours: hours(0, 24) });
   await c.admin.put('/api/admin/business', { name: 'Берлин', timezone: 'Europe/Berlin' });
   const [date, minute] = missingTime('Europe/Berlin', c.date);
+  const label = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
   await loginUi(page, c.owner.phone, '/admin');
   await page.getByRole('button', { name: 'Забронировать' }).click();
   await dialogOf(page).getByLabel('Дата').fill(date);
-  await dialogOf(page).getByLabel('Начало').selectOption(String(minute));
-  await expect(dialogOf(page).getByText('Такого времени в этот день нет')).toBeVisible();
+  const starts = dialogOf(page).getByLabel('Начало').getByRole('option');
+  await expect(starts.filter({ hasText: label(minute + 60) })).toHaveCount(1);
+  await expect(starts.filter({ hasText: label(minute) })).toHaveCount(0);
 });
 
 test('[R2.5][R6.1][UF-506] бронь сохраняет свой промокод при переносе', async ({ page, app }) => {
@@ -386,8 +390,12 @@ test('[R6.4][UF-809] отчёт: неверный период объяснён,
   await openTab(page, 'Отчёт');
   await expect(page.locator('.tile')).toHaveCount(4); // период уже выбран: текущий месяц
   await page.getByLabel('По', { exact: true }).fill('2020-01-01');
-  await expect(page.getByText('Проверьте период')).toBeVisible();
+  await expect(page.getByLabel('С', { exact: true })).toHaveValue('2020-01-01'); // начало не позже конца
+  await expect(page.locator('.tile')).toHaveCount(4);
   await page.getByLabel('По', { exact: true }).fill(c.date);
+  await expectError(page, 'Проверьте период: не больше года');
+  await expect(page.locator('.tile')).toHaveCount(0);
+  await page.getByLabel('С', { exact: true }).fill(c.date);
   await expect(page.locator('.tile')).toHaveCount(4);
 });
 
@@ -413,7 +421,7 @@ test('[P1][UF-1118] забытая вкладка обновляется реж�
     if (r.url().includes('/api/admin/day')) polls++;
   });
   await page.clock.runFor(30_000);
-  expect(polls).toBeGreaterThanOrEqual(9);
+  await expect.poll(() => polls).toBeGreaterThanOrEqual(9);
   await page.clock.runFor(35_000);
   polls = 0;
   await page.clock.runFor(60_000);
@@ -469,8 +477,8 @@ test('[R4.2][UF-616] занятый день, закрытый день и сл�
   await expect(chip(page, 'Зал', 'Выходной')).toContainText('закрыто');
   await expect(chip(page, 'Зал', 'Занятый')).toBeDisabled();
   await expect(chip(page, 'Зал', 'Занятый')).toContainText('В этот день свободного времени нет');
-  await chip(page, 'Зал', 'Зал 1').click();
-  await expect(page.getByText('Нет свободного времени нужной длительности.')).toBeVisible();
+  await expect(chip(page, 'Зал', 'Зал 1')).toBeDisabled();
+  await expect(chip(page, 'Зал', 'Зал 1')).toContainText('Свободно меньше 2 ч подряд');
 });
 
 test('[N4][UF-1002] нет связи при выборе даты: сообщение, вторая попытка срабатывает', async ({ page, app }) => {
@@ -587,10 +595,10 @@ test('[R2.4][UF-517] пустая дата в окне брони: цены не
   await expect(form.locator('.total')).toBeVisible();
   await form.getByLabel('Дата').fill('');
   await expect(form.locator('.total')).toHaveCount(0);
-  await fillPerson(form, person());
-  await form.getByRole('button', { name: 'Забронировать' }).click();
-  await expect(form).toBeVisible();
-  expect(await c.bookings()).toEqual([]);
+  await expect(form.getByText('Выберите дату.')).toBeVisible();
+  await expect(form.getByRole('button', { name: 'Забронировать' })).toBeHidden();
+  await form.getByLabel('Дата').fill(c.date);
+  await expect(form.getByRole('button', { name: 'Забронировать' })).toBeVisible();
 });
 
 test('[R2.5][UF-507] цена выросла, пока открыто окно переноса: бронь не переносится молча', async ({ page, app }) => {
@@ -637,7 +645,7 @@ test('[R6.5][UF-413] адрес: выбрать готовый, переимен
   await dialogOf(page).getByLabel('Адрес').fill('Арбат, 10');
   await dialogOf(page).getByRole('button', { name: 'Сохранить' }).click();
   await expectToast(page, 'Адрес сохранён: Арбат, 10');
-  await expect(box(page, 'Залы и тарифы').getByText(/Арбат, 10/)).toHaveCount(2);
+  await expect(box(page, 'Залы и тарифы: Студия').getByText(/Арбат, 10/)).toHaveCount(2);
   const { rooms } = (await apiClient(app.url).get(`/api/businesses/${c.slug}`)).data;
   expect(rooms.map((r) => r.location)).toEqual(['Арбат, 10', 'Арбат, 10']);
 

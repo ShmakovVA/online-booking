@@ -1,3 +1,5 @@
+import { toastError } from './toast.js';
+
 export const main = document.querySelector('#main');
 
 // Текст вставляется только как текстовые узлы, поэтому данные пользователей не могут стать разметкой.
@@ -82,6 +84,22 @@ export function choice(label, properties, options, chosen) {
   return h('label', {}, label, select);
 }
 
+/** Меняет варианты списка и выбирает нужный. */
+export function fill(select, options, chosen) {
+  select.replaceChildren(...options.map(([value, text]) => h('option', { value }, text)));
+  select.value = chosen;
+}
+
+const NO_BREAK = String.fromCodePoint(160); // дата не разрывается на две строки
+
+/** «Ближайший свободный: пн, 28 декабря»: сразу открывает его. */
+export const nextDay = (date, open) =>
+  h(
+    'button',
+    { type: 'button', className: 'plain small next-day', onclick: () => open(date) },
+    `Ближайший свободный: ${fmt(Date.parse(date), 'UTC', { weekday: 'short', day: 'numeric', month: 'long' }).split(' ').join(NO_BREAK)}`,
+  );
+
 /** Окно поверх страницы. Клавиатура, Escape и возврат фокуса работают средствами браузера. */
 export function openDialog(title, ...content) {
   const close = h('button', { type: 'button', className: 'plain small', onclick: () => dialog.close() }, 'Закрыть');
@@ -97,20 +115,17 @@ export function openDialog(title, ...content) {
 }
 
 export function form(fields, buttonText, onSubmit) {
-  const error = h('p', { className: 'error' });
-  error.setAttribute('role', 'alert');
   const button = h('button', {}, buttonText);
   return h(
     'form',
     {
       onsubmit: async (e) => {
         e.preventDefault();
-        error.textContent = '';
         button.disabled = true;
         try {
           await onSubmit(Object.fromEntries(new FormData(e.target)));
-        } catch (error_) {
-          error.textContent = error_.message;
+        } catch (error) {
+          toastError(error);
         } finally {
           button.disabled = false;
         }
@@ -118,7 +133,6 @@ export function form(fields, buttonText, onSubmit) {
     },
     fields,
     button,
-    error,
   );
 }
 

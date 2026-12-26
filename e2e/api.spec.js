@@ -119,7 +119,7 @@ test('[R4.2][R2.2][UF-602] клиент видит залы, цены и зан�
   const { slots, location } = data.rooms[0];
   expect(location).toBe('Тверская, 1');
   expect(slots).toHaveLength(24); // 10:00–22:00 по полчаса
-  expect(slots.filter((s) => !s.free).map((s) => (s.at - c.at(0)) / HOUR)).toEqual([12, 12.5, 13]);
+  expect(slots.filter((s) => s.minutes === 0).map((s) => (s.at - c.at(0)) / HOUR)).toEqual([12, 12.5, 13]);
   expect(new Set(slots.map((s) => s.price))).toEqual(new Set([1000, 2000]));
   for (const secret of [p.firstName, p.phone, c.owner.phone]) expect(JSON.stringify(data)).not.toContain(secret);
 });
@@ -409,6 +409,7 @@ test('[A2][N3][UF-1009] данные другой компании недост�
     ['GET', '/api/admin/report'],
     ['GET', '/api/admin/integration'],
     ['GET', '/api/admin/quote'],
+    ['GET', '/api/admin/slots'],
     ['PUT', '/api/admin/business'],
     ['PUT', '/api/admin/integration'],
     ['POST', '/api/admin/integration/key'],

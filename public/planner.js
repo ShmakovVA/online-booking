@@ -2,11 +2,13 @@ import {
   api,
   choice,
   field,
+  fill,
   form,
   h,
   hoursText,
   money,
   nameFields,
+  nextDay,
   openDialog,
   phoneField,
   post,
@@ -15,8 +17,8 @@ import {
   when,
 } from './dom.js';
 import { priceBox } from './price.js';
-import { addDays, localTime, momentOf, STEP_MIN, STEP_MS } from './time.js';
-import { copyWhenReady, toast } from './toast.js';
+import { addDays, localTime, STEP_MIN, STEP_MS } from './time.js';
+import { copyWhenReady, toast, toastError } from './toast.js';
 
 /** Пока человек работает, экран обновляется часто, а забытая вкладка почти не тратит ресурсы. */
 const REFRESH_MS = 3000;
@@ -47,74 +49,139 @@ const PAYMENT = [
 ];
 const SOURCE = { client: 'клиент сам', admin: 'администратор', api: 'внешняя система' };
 
-const times = (from, to) =>
-  Array.from({ length: (to - from) / STEP_MIN + 1 }, (_, i) => from + i * STEP_MIN).map((minute) => [
-    String(minute),
-    `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`,
-  ]);
+const NO_TIME = [['', 'Нет']];
 
 /**
  * Зал, дата, начало, длительность и живая цена. Общая часть создания и переноса.
+ * В списках только то, что можно выбрать: без нерабочих часов, прошедшего и занятого времени.
  * @param {any} b бизнес
  * @param {any[]} rooms
  * @param {{ roomId?: number, date: string, minute?: number, minutes?: number, except?: number }} initial
  * @param {() => string} promo
  */
 function timeFields(b, rooms, initial, promo = () => '') {
-  const chosen = { roomId: rooms[0].id, minute: DAY_MIN / 2, ...initial };
+  const wanted = { minute: 0, minutes: 0, ...initial }; // что хотел человек; ближайшее возможное выбирается само
   const price = h('div', { ariaLive: 'polite' });
+  let starts = [];
+  let nextDate = null;
+  let hasFailed = false;
   let quote = null;
   let request = 0;
-  const onchange = () => update();
+  const minuteOf = (at) => localTime(at, b.timezone).minute;
   const room = choice(
     'Зал',
-    { name: 'roomId', onchange },
+    { name: 'roomId', onchange: () => load() },
     rooms.map((r) => [String(r.id), r.name]),
-    String(chosen.roomId),
+    String(initial.roomId ?? rooms[0].id),
   );
-  const date = field('Дата', { type: 'date', name: 'date', required: true, value: chosen.date, onchange });
-  const start = choice('Начало', { name: 'minute', onchange }, times(0, DAY_MIN - STEP_MIN), String(chosen.minute));
-  const lengths = Array.from({ length: DAY_MIN / STEP_MIN }, (_, i) => (i + 1) * STEP_MIN);
-  const least = rooms.find((r) => r.id === chosen.roomId)?.minMinutes ?? 60;
-  const length = choice(
-    'Длительность',
-    { name: 'minutes', onchange },
-    lengths.map((m) => [String(m), hoursText(m)]),
-    String(chosen.minutes ?? least),
-  );
+  const date = field('Дата', {
+    type: 'date',
+    name: 'date',
+    required: true,
+    min: localTime(Date.now(), b.timezone).date,
+    value: initial.date,
+    onchange: () => load(),
+  });
+  const start = h('select', {
+    name: 'startsAt',
+    required: true,
+    onchange: () => {
+      wanted.minute = minuteOf(Number(start.value));
+      showLengths();
+    },
+  });
+  const length = h('select', {
+    name: 'minutes',
+    required: true,
+    onchange: () => {
+      wanted.minutes = Number(length.value);
+      update();
+    },
+  });
+  const lengthLabel = h('label', {}, 'Длительность', length);
+  const empty = h('div', { className: 'nothing', ariaLive: 'polite' });
   const get = (label) => label.querySelector('input, select').value;
   const value = () => ({
     roomId: Number(get(room)),
-    startsAt: get(date) ? momentOf(get(date), Number(get(start)), b.timezone) : null,
-    minutes: Number(get(length)),
+    startsAt: Number(start.value),
+    minutes: Number(length.value),
   });
+  const query = (more) =>
+    new URLSearchParams({ business: b.slug, room: get(room), except: initial.except ?? 0, ...more });
+
+  /** Свободное время зала на выбранный день. */
+  async function load() {
+    const current = ++request;
+    quote = null;
+    starts = [];
+    let next = { starts: [], nextDate: null };
+    hasFailed = false;
+    try {
+      if (get(date)) next = await api(`/admin/slots?${query({ date: get(date) })}`);
+    } catch (error) {
+      if (current !== request) return;
+      hasFailed = true;
+      toastError(error);
+    }
+    if (current !== request) return; // пока загружали, выбрали другой зал или день
+    ({ starts, nextDate } = next);
+    const distance = ({ at }) => Math.abs(minuteOf(at) - wanted.minute);
+    const [nearest] = starts.toSorted((x, y) => distance(x) - distance(y));
+    const options = starts.map(({ at }) => [String(at), time(at, b.timezone)]);
+    fill(start, starts.length > 0 ? options : NO_TIME, String(nearest?.at ?? ''));
+    showLengths();
+  }
+  /** Длительность: от минимальной для зала до ближайшей брони или закрытия. */
+  function showLengths() {
+    const longest = starts.find(({ at }) => String(at) === start.value)?.minutes ?? 0;
+    const least = rooms.find((r) => String(r.id) === get(room))?.minMinutes ?? STEP_MIN;
+    const lengths = [];
+    for (let m = least; m <= longest; m += STEP_MIN) lengths.push([String(m), hoursText(m)]);
+    const best = Math.min(Math.max(wanted.minutes, least), longest);
+    fill(length, lengths.length > 0 ? lengths : [['', '—']], lengths.length > 0 ? String(best) : '');
+    update();
+  }
+  const nothingFree = () => {
+    if (!get(date)) return [h('p', { className: 'muted' }, 'Выберите дату.')];
+    if (hasFailed) {
+      const again = { type: 'button', className: 'plain small next-day', onclick: () => load() };
+      return [h('p', {}, 'Свободное время не загрузилось.'), h('button', again, 'Повторить')];
+    }
+    const open = (day) => {
+      date.querySelector('input').value = day;
+      load();
+    };
+    return [
+      h('p', {}, 'В этот день в зале нет свободного времени.'),
+      nextDate ? nextDay(nextDate, open) : h('p', { className: 'muted' }, 'Выберите другую дату или зал.'),
+    ];
+  };
   async function update() {
     const current = ++request;
-    const v = value();
+    const { startsAt, minutes } = value();
     quote = null;
-    if (!v.startsAt) return price.replaceChildren(h('p', { className: 'error' }, 'Такого времени в этот день нет'));
-    const query = new URLSearchParams({
-      business: b.slug,
-      room: String(v.roomId),
-      startsAt: String(v.startsAt),
-      minutes: String(v.minutes),
-      except: String(chosen.except ?? 0),
-      promo: promo(),
-    });
+    const submit = start.form?.querySelector('button:not([type])');
+    if (submit) submit.hidden = !startsAt; // бронировать нечего
+    lengthLabel.hidden = !startsAt;
+    empty.replaceChildren(...(startsAt ? [] : nothingFree()));
+    if (!startsAt) return price.replaceChildren();
     try {
-      const next = await api(`/admin/quote?${query}`);
+      const next = await api(`/admin/quote?${query({ startsAt, minutes, promo: promo() })}`);
       if (current !== request) return; // пока считали, поля изменились
       quote = next;
       price.replaceChildren(priceBox(next, b.timezone));
     } catch (error) {
-      if (current === request) price.replaceChildren(h('p', { className: 'error' }, error.message));
+      if (current !== request) return;
+      price.replaceChildren();
+      toastError(error);
     }
   }
-  update();
+  load();
   return {
-    nodes: [room, h('div', { className: 'pair' }, date, start), length],
+    nodes: [room, h('div', { className: 'pair' }, date, h('label', {}, 'Начало', start)), empty, lengthLabel],
     price,
     value,
+    load,
     update,
     quote: () => quote,
   };
@@ -151,6 +218,9 @@ function openCreate(b, rooms, initial, refresh) {
           dialog.close();
           const count = bookingIds.length > 1 ? `Создано броней: ${bookingIds.length}` : 'Забронировано';
           toast(`${count}. ${d.firstName} ${d.lastName}, ${money(total)}`);
+        } catch (error) {
+          slot.load(); // время могли занять: в списках остаётся только возможное
+          throw error;
         } finally {
           await refresh(); // и после отказа на экране свежее расписание
         }
@@ -161,17 +231,14 @@ function openCreate(b, rooms, initial, refresh) {
 
 /** Окно брони: сведения, статус, оплата, перенос и отмена. */
 function openBooking(b, rooms, item, refresh) {
-  const error = h('p', { className: 'error' });
-  error.setAttribute('role', 'alert');
   const url = (action) => `/admin/bookings/${item.id}/${action}?business=${b.slug}`;
   const run = (action, body, done) => async () => {
-    error.textContent = '';
     try {
       await post(url(action), body);
       dialog.close();
       toast(done);
-    } catch (error_) {
-      error.textContent = error_.message;
+    } catch (error) {
+      toastError(error);
     }
     await refresh();
   };
@@ -193,7 +260,12 @@ function openBooking(b, rooms, item, refresh) {
     });
     actions.replaceChildren(
       form([...slot.nodes, slot.price], 'Перенести', async () => {
-        await post(url('move'), { ...slot.value(), version, expectedTotal: slot.quote()?.total });
+        try {
+          await post(url('move'), { ...slot.value(), version, expectedTotal: slot.quote()?.total });
+        } catch (error) {
+          slot.load();
+          throw error;
+        }
         dialog.close();
         toast('Бронь перенесена');
         await refresh();
@@ -206,7 +278,7 @@ function openBooking(b, rooms, item, refresh) {
     item.status === 'new' && status('Подтвердить', 'confirmed', 'Бронь подтверждена'),
     hasStarted && item.status !== 'completed' && status('Завершена', 'completed', 'Бронь завершена'),
     hasStarted && item.status !== 'no_show' && status('Неявка', 'no_show', 'Отмечена неявка'),
-    isActive && button('Перенести', showMove),
+    isActive && !hasStarted && rooms.length > 0 && button('Перенести', showMove),
     !hasStarted && button('Отменить', askCancel('Отменить бронь?', {}, 'Бронь отменена, время свободно')),
     !hasStarted &&
       item.seriesId &&
@@ -229,7 +301,6 @@ function openBooking(b, rooms, item, refresh) {
     priceBox({ ...item.quote, total: item.price }, b.timezone),
     payment,
     actions,
-    error,
   );
 }
 
@@ -243,10 +314,10 @@ function grid(b, rooms, day, open) {
   };
   const isBusy = (c) => day.bookings.some((x) => x.startsAt < c.at + STEP_MS && x.endsAt > c.at);
   const used = cells.map((c) => isBusy(c) || rooms.some((r) => isOpen(r, c)));
-  let first = Math.max(used.indexOf(true), 0);
+  if (!used.includes(true)) return '';
+  let first = used.indexOf(true);
   first -= cells[first].minute % 60 ? 1 : 0; // шкала начинается с целого часа
   const shown = cells.slice(first, used.lastIndexOf(true) + 1);
-  if (!used.includes(true)) return h('p', { className: 'muted' }, 'В этот день все залы закрыты.');
 
   const place = (element, column, width = 1) => {
     element.style.gridColumn = `${column + 2} / span ${width}`;
@@ -254,15 +325,25 @@ function grid(b, rooms, day, open) {
   };
   const row = (r) => {
     const own = day.bookings.filter((x) => x.roomId === r.id);
+    // Окно между бронями бывает короче минимальной брони зала: начать в нём нельзя.
+    const enough = new Set();
+    let minutes = Infinity; // после полуночи зал может работать дальше, это проверит окно брони
+    for (const c of cells.toReversed()) {
+      const isTaken = own.some((x) => x.startsAt <= c.at && x.endsAt > c.at);
+      minutes = isOpen(r, c) && !isTaken ? minutes + STEP_MIN : 0;
+      if (minutes >= r.minMinutes) enough.add(c.at);
+    }
     const free = shown.map((c, i) => {
       if (!isOpen(r, c)) return place(h('span', { className: 'closed' }), i);
-      const isPast = c.at + STEP_MS <= day.now;
+      const isPast = c.at <= day.now;
+      const canStart = !isPast && enough.has(c.at);
+      const reason = isPast ? 'время прошло' : `меньше ${hoursText(r.minMinutes)} до брони или закрытия`;
       const cell = h('button', {
         type: 'button',
         className: 'free',
         tabIndex: -1, // с клавиатуры бронь создаёт кнопка «Забронировать»: сотни ячеек обходить незачем
-        disabled: isPast || c.at <= day.now,
-        ariaLabel: `${r.name}, ${time(c.at, b.timezone)}, свободно`,
+        disabled: !canStart,
+        ariaLabel: `${r.name}, ${time(c.at, b.timezone)}, ${canStart ? 'свободно' : reason}`,
         onclick: () => open.create({ roomId: r.id, date: day.date, minute: c.minute }),
       });
       return place(cell, i);
@@ -331,6 +412,7 @@ export function planner(b, rooms, initial, badge) {
   };
   const holder = h('div', { className: 'planner', tabIndex: 0, ariaLabel: 'Календарь залов' });
   holder.setAttribute('role', 'region');
+  const note = h('div', { className: 'day-note' });
   const queue = h('section');
   const title = h('h2', { className: 'day-title' });
   const usable = rooms.filter((r) => r.active);
@@ -339,21 +421,53 @@ export function planner(b, rooms, initial, badge) {
     booking: (x) => openBooking(b, usable, x, refresh),
   };
 
+  const atPlace = (r) => place === ALL || r.location === place;
+  /** Ближайшие свободные дни открытых залов выбранного адреса. */
+  const nearest = () => {
+    const ids = new Set(usable.filter((r) => atPlace(r)).map((r) => r.id));
+    return day.nearest.filter((x) => ids.has(x.roomId));
+  };
+  const freeRoom = () => nearest().find((x) => x.date === day.date)?.roomId;
+
+  /** Почему в этот день забронировать нельзя и когда можно. */
+  function explain(isClosed) {
+    const dates = nearest()
+      .map((x) => x.date)
+      .filter(Boolean)
+      .toSorted((x, y) => x.localeCompare(y));
+    let reason = 'Свободного времени в этот день не осталось.';
+    if (nearest().length === 0) reason = 'Все залы закрыты для бронирования. Открыть их можно в разделе «Залы».';
+    else if (day.date < day.today) reason = 'Этот день уже прошёл.';
+    else if (isClosed) reason = 'В этот день все залы закрыты.';
+    note.hidden = freeRoom() !== undefined;
+    note.replaceChildren(h('p', {}, reason), dates.length > 0 ? nextDay(dates[0], go) : '');
+    book.disabled = freeRoom() === undefined;
+    today.disabled = day.date === day.today;
+  }
+
   function show(next) {
     day = next;
-    const view = JSON.stringify([next.bookings, next.waiting, next.date, place]);
+    const view = JSON.stringify([
+      next.bookings,
+      next.waiting,
+      next.nearest,
+      next.date,
+      place,
+      Math.floor(next.now / STEP_MS), // прошедшие получасы гаснут сами
+    ]);
     if (view === shown) return;
     shown = view;
     badge.textContent = next.waiting.length > 0 ? String(next.waiting.length) : '';
-    const visible = rooms.filter(
-      (r) => (place === ALL || r.location === place) && (r.active || next.bookings.some((x) => x.roomId === r.id)),
-    );
+    const visible = rooms.filter((r) => atPlace(r) && (r.active || next.bookings.some((x) => x.roomId === r.id)));
     date.querySelector('input').value = next.date;
     title.textContent = when(next.from + DAY_MIN * 30_000, b.timezone)
       .split(', ')
       .slice(0, 2)
       .join(', ');
-    holder.replaceChildren(grid(b, visible, next, open));
+    const table = grid(b, visible, next, open);
+    holder.replaceChildren(table);
+    holder.hidden = !table;
+    explain(!table);
     queue.hidden = next.waiting.length === 0;
     queue.replaceChildren(
       h('h2', {}, 'Ждут подтверждения'),
@@ -388,7 +502,7 @@ export function planner(b, rooms, initial, badge) {
     remember(next);
     show(next);
   };
-  const go = (wanted) => load(wanted).catch((error) => toast(error.message));
+  const go = (wanted) => load(wanted).catch(toastError);
   const date = field('Дата', { type: 'date', onchange: (e) => e.target.value && go(e.target.value) });
   const step = (text, label, days) =>
     h(
@@ -410,24 +524,25 @@ export function planner(b, rooms, initial, badge) {
       [[ALL, 'Все адреса'], ...places.map((l) => [l, l || 'Без адреса'])],
       ALL,
     );
+  const today = h('button', { type: 'button', className: 'plain small tool', onclick: () => go(day.today) }, 'Сегодня');
+  const book = h(
+    'button',
+    {
+      type: 'button',
+      className: 'small tool main-tool',
+      onclick: () => open.create({ roomId: freeRoom(), date: day.date }),
+    },
+    'Забронировать',
+  );
   const bar = h(
     'div',
     { className: 'planner-bar' },
     step('←', 'Предыдущий день', -1),
     date,
     step('→', 'Следующий день', 1),
-    h('button', { type: 'button', className: 'plain small tool', onclick: () => go(day.today) }, 'Сегодня'),
+    today,
     filter,
-    h(
-      'button',
-      {
-        type: 'button',
-        className: 'small tool main-tool',
-        disabled: usable.length === 0, // все залы закрыты для бронирования
-        onclick: () => open.create({ date: day.date }),
-      },
-      'Забронировать',
-    ),
+    book,
   );
 
   remember(initial);
@@ -445,7 +560,7 @@ export function planner(b, rooms, initial, badge) {
   }, REFRESH_MS);
 
   return {
-    content: [h('section', { className: 'calendar' }, title, bar, holder), queue, shareSection(b)],
+    content: [h('section', { className: 'calendar' }, title, bar, note, holder), queue, shareSection(b)],
     refresh,
     /** Брони, о которых экран знает сейчас: открытый день и ожидающие подтверждения. */
     known: () => [...new Map([...day.waiting, ...day.bookings].map((x) => [x.id, x])).values()],

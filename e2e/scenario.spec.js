@@ -45,7 +45,7 @@ test('[R7.2][UF-1101] демонстрационный сценарий цели
   await form.getByLabel('Название зала').fill('Зал');
   await form.getByLabel('Сколько одинаковых залов создать').fill('3');
   await form.getByRole('button', { name: 'Создать', exact: true }).click();
-  await expect(box(page, 'Залы и тарифы').locator('.row')).toHaveCount(4);
+  await expect(box(page, 'Залы и тарифы: Студия').locator('.row')).toHaveCount(4);
 
   // клиент: бронь через границу тарифов
   const client = await visitor();

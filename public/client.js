@@ -15,6 +15,7 @@ import {
   main,
   money,
   nameFields,
+  nextDay,
   phoneField,
   post,
   span,
@@ -24,28 +25,30 @@ import {
 import { drawNav } from './nav.js';
 import { priceBox } from './price.js';
 import { addDays, momentOf, STEP_MIN, STEP_MS } from './time.js';
-import { toast } from './toast.js';
+import { toast, toastError } from './toast.js';
 
 const QUICK_DAYS = 7;
 const ALL = '*'; // пустая строка занята: это залы без адреса
 const NOON = 720;
 
 /** Свободные отрезки зала: «10:00–14:00, 16:00–22:00». */
-function freeText(slots, tz) {
+function freeText(slots, least, tz) {
   const ranges = [];
-  for (const { at, free } of slots) {
-    if (!free) continue;
+  for (const { at, minutes } of slots) {
+    if (!minutes) continue;
     if (ranges.at(-1)?.[1] === at) ranges.at(-1)[1] = at + STEP_MS;
     else ranges.push([at, at + STEP_MS]);
   }
-  return ranges.map(([from, to]) => span(from, to, tz)).join(', ');
+  const fits = ranges.filter(([from, to]) => to - from >= least * 60_000);
+  return fits.map(([from, to]) => span(from, to, tz)).join(', ');
 }
 
-/** Сколько минут подряд свободно, если начать в этот момент. */
-function freeMinutes(slots, startsAt) {
-  let end = startsAt;
-  for (const { at, free } of slots) if (at === end && free) end += STEP_MS;
-  return (end - startsAt) / 60_000;
+/** Почему зал нельзя выбрать в этот день. */
+function busyText(r) {
+  if (r.slots.length === 0) return 'В этот день не работает';
+  return r.slots.some((s) => s.minutes > 0)
+    ? `Свободно меньше ${hoursText(r.minMinutes)} подряд, а это минимальная бронь`
+    : 'В этот день свободного времени нет';
 }
 
 const range = (from, to, step) => Array.from({ length: Math.floor((to - from) / step) + 1 }, (_, i) => from + i * step);
@@ -57,19 +60,20 @@ export async function booking(visitor, slug) {
   let page;
   let quote;
 
-  const load = async (notice = '') => {
+  const load = async () => {
     page = await api(`/businesses/${slug}?date=${state.date}`);
     state.date = page.date;
-    draw(notice);
+    if (!room()?.slots.some((s) => s.minutes >= room().minMinutes)) state.roomId = 0; // в новый день зал занят
+    draw();
   };
   const room = () => page.rooms.find((r) => r.id === state.roomId);
 
+  const pick = (date) => {
+    Object.assign(state, { date, startsAt: 0, minutes: 0 });
+    load().catch(toastError);
+  };
   const dateSection = () => {
     const days = Array.from({ length: QUICK_DAYS }, (_, i) => addDays(page.today, i));
-    const pick = (date) => {
-      Object.assign(state, { date, startsAt: 0, minutes: 0 });
-      load().catch((error) => toast(error.message));
-    };
     const label = (date, options) => fmt(momentOf(date, NOON, page.timezone), page.timezone, options);
     return h(
       'section',
@@ -81,6 +85,7 @@ export async function booking(visitor, slug) {
           value,
           label: label(value, { day: 'numeric', month: 'short' }),
           note: label(value, { weekday: 'short' }),
+          disabled: !page.freeDates.includes(value),
         })),
         (v) => v === state.date,
         pick,
@@ -99,7 +104,7 @@ export async function booking(visitor, slug) {
     const locations = [...new Set(page.rooms.map((r) => r.location))].toSorted((a, b) => a.localeCompare(b));
     const shown = page.rooms.filter((r) => state.location === ALL || r.location === state.location);
     const card = (r) => {
-      const free = freeText(r.slots, page.timezone);
+      const free = freeText(r.slots, r.minMinutes, page.timezone);
       const prices = r.slots.map((s) => s.price);
       const lowest = Math.min(...prices);
       const from = lowest === Math.max(...prices) ? '' : 'от ';
@@ -117,7 +122,7 @@ export async function booking(visitor, slug) {
         h('span', { className: 'room-name' }, r.name),
         h('span', {}, prices.length > 0 ? `${from}${money(lowest)} в час` : 'закрыто'),
         r.location && h('span', { className: 'muted wide' }, r.location),
-        h('span', { className: 'muted wide' }, free ? `Свободно: ${free}` : 'В этот день свободного времени нет'),
+        h('span', { className: 'muted wide' }, free ? `Свободно: ${free}` : busyText(r)),
       );
       button.setAttribute('aria-pressed', String(r.id === state.roomId));
       return button;
@@ -129,6 +134,10 @@ export async function booking(visitor, slug) {
     );
     list.setAttribute('role', 'group');
     list.setAttribute('aria-label', 'Зал');
+    const nextDates = shown
+      .map((r) => r.nextDate)
+      .filter(Boolean)
+      .toSorted((a, b) => a.localeCompare(b));
     return h(
       'section',
       {},
@@ -138,7 +147,7 @@ export async function booking(visitor, slug) {
           'Адрес',
           {
             onchange: (e) => {
-              state.location = e.target.value;
+              Object.assign(state, { location: e.target.value, roomId: 0, startsAt: 0, minutes: 0 });
               draw();
             },
           },
@@ -146,13 +155,13 @@ export async function booking(visitor, slug) {
           state.location,
         ),
       shown.length > 0 ? list : h('p', { className: 'muted' }, 'Залов для бронирования пока нет.'),
+      nextDates.length > 0 && nextDates[0] !== state.date && nextDay(nextDates[0], pick),
     );
   };
 
   const timeSection = (r) => {
-    const starts = r.slots.filter((s) => freeMinutes(r.slots, s.at) >= r.minMinutes);
-    if (starts.length === 0) return h('section', {}, h('p', {}, 'Нет свободного времени нужной длительности.'));
-    const longest = state.startsAt ? freeMinutes(r.slots, state.startsAt) : 0;
+    const starts = r.slots.filter((s) => s.minutes >= r.minMinutes);
+    const minutesFrom = (at) => starts.find((s) => s.at === at)?.minutes ?? 0;
     return h(
       'section',
       {},
@@ -162,7 +171,7 @@ export async function booking(visitor, slug) {
         starts.map((s) => ({ value: s.at, label: time(s.at, page.timezone), note: money(s.price) })),
         (v) => v === state.startsAt,
         (startsAt) => {
-          const most = freeMinutes(r.slots, startsAt);
+          const most = minutesFrom(startsAt);
           Object.assign(state, { startsAt, minutes: Math.min(Math.max(state.minutes, r.minMinutes), most) });
           keepFocus(draw);
         },
@@ -171,7 +180,10 @@ export async function booking(visitor, slug) {
       state.startsAt > 0 &&
         chips(
           'Длительность',
-          range(r.minMinutes, longest, STEP_MIN).map((value) => ({ value, label: hoursText(value) })),
+          range(r.minMinutes, minutesFrom(state.startsAt), STEP_MIN).map((value) => ({
+            value,
+            label: hoursText(value),
+          })),
           (v) => v === state.minutes,
           (minutes) => {
             state.minutes = minutes;
@@ -196,7 +208,8 @@ export async function booking(visitor, slug) {
       if (error.status !== 409) throw error;
       state.startsAt = 0;
       me = await api('/me');
-      return load(error.message); // время успели занять или цена изменилась: показываем свежие данные
+      await load(); // время успели занять или цена изменилась: показываем свежие данные
+      return toastError(error);
     }
     drawNav(await api('/me'));
     const ends = state.startsAt + state.minutes * 60_000;
@@ -252,7 +265,8 @@ export async function booking(visitor, slug) {
         result.replaceChildren(priceBox(quote, page.timezone));
         box.hidden = false;
       } catch (error) {
-        result.replaceChildren(h('p', { className: 'error' }, error.message));
+        result.replaceChildren(h('p', { className: 'muted' }, 'Стоимость не рассчитана.'));
+        toastError(error);
         box.hidden = true;
       }
     };
@@ -265,12 +279,11 @@ export async function booking(visitor, slug) {
     return [h('section', {}, h('h2', {}, 'Стоимость'), promo, result), box];
   };
 
-  function draw(notice = '') {
+  function draw() {
     const r = room();
     const isReady = r && state.startsAt && state.minutes;
     main.replaceChildren(
       h('h1', {}, page.name),
-      notice ? h('p', { className: 'error notice' }, notice) : '',
       dateSection(),
       roomSection(),
       ...(r ? [timeSection(r)] : []),
@@ -278,6 +291,8 @@ export async function booking(visitor, slug) {
     );
   }
   await load();
+  const [first] = page.freeDates;
+  if (first && !page.freeDates.includes(state.date)) pick(first); // сегодня всё закрыто или занято
 }
 
 const STATUS = {
@@ -287,6 +302,8 @@ const STATUS = {
   no_show: 'неявка',
   cancelled: 'отменена',
 };
+
+const PAYMENT = { unpaid: 'не оплачено', paid: 'оплачено', refunded: 'деньги возвращены' };
 
 export async function my(me) {
   if (!me.user) {
@@ -304,7 +321,8 @@ export async function my(me) {
   const isUpcoming = (b) => b.status !== 'cancelled' && b.startsAt > now;
   const upcoming = bookings.filter((b) => isUpcoming(b));
   const past = bookings.filter((b) => !isUpcoming(b)).toReversed();
-  const error = h('p', { className: 'error' });
+  // Отменённую неоплаченную бронь оплачивать уже не нужно.
+  const paid = (b) => (b.status === 'cancelled' && b.paymentStatus === 'unpaid' ? '' : `, ${PAYMENT[b.paymentStatus]}`);
   const row = (b, action) =>
     h(
       'div',
@@ -315,11 +333,7 @@ export async function my(me) {
         h('div', {}, `${when(b.startsAt, b.timezone)}–${time(b.endsAt, b.timezone)}`),
         h('div', { className: 'muted' }, h('a', { href: `/c/${b.slug}` }, b.title), `, ${b.roomName}`),
         b.location && h('div', { className: 'muted' }, b.location),
-        h(
-          'div',
-          { className: 'muted' },
-          `${money(b.price)}, ${b.paymentStatus === 'paid' ? 'оплачено' : 'не оплачено'}`,
-        ),
+        h('div', { className: 'muted' }, `${money(b.price)}${paid(b)}`),
         h('div', { className: 'muted' }, `${STATUS[b.status]} · ${b.timezone}`),
       ),
       action,
@@ -331,8 +345,8 @@ export async function my(me) {
       await post(`/my/bookings/${b.id}/cancel`);
       await my(me);
       toast('Бронь отменена, время освобождено');
-    } catch (error_) {
-      error.textContent = error_.message;
+    } catch (error) {
+      toastError(error);
       e.target.disabled = false;
     }
   };
@@ -351,7 +365,6 @@ export async function my(me) {
       upcoming.length > 0
         ? upcoming.map((b) => row(b, h('button', { className: 'plain', onclick: cancel(b) }, 'Отменить')))
         : h('p', { className: 'muted' }, 'Предстоящих броней нет.'),
-      error,
     ),
     past.length > 0
       ? h(

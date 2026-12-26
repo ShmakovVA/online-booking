@@ -2,6 +2,13 @@ import { admin, home } from './admin.js';
 import { booking, my } from './client.js';
 import { api, h, main } from './dom.js';
 import { drawNav } from './nav.js';
+import { toastError } from './toast.js';
+
+// Ошибка в любом действии видна человеку, даже если экран её не ждал.
+addEventListener('unhandledrejection', (e) => {
+  e.preventDefault();
+  toastError(e.reason);
+});
 
 try {
   const me = await api('/me');

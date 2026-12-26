@@ -4,6 +4,8 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 
+import config from '../playwright.config.js';
+
 const read = (file) => readFileSync(file, 'utf8');
 const tests = ['e2e', 'test']
   .flatMap((dir) => readdirSync(dir).map((f) => `${dir}/${f}`))
@@ -71,6 +73,15 @@ test('[Q6] у каждого сценария есть тест, у каждог
       assert.ok(ids.length > 0, `${file}: нет номера сценария: ${title.slice(0, 80)}`);
       for (const id of ids) assert.ok(known.has(id), `${file}: ${id} не описан`);
     }
+  }
+});
+
+test('[Q6] каждый файл с тестами входит в запуск Playwright', () => {
+  for (const file of tests.filter((f) => f.startsWith('e2e/') && !f.includes('live'))) {
+    assert.ok(
+      config.projects?.some((p) => p.testMatch instanceof RegExp && p.testMatch.test(file)),
+      `${file} не запускается ни в одном проекте`,
+    );
   }
 });
 

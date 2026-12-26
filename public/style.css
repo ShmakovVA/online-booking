@@ -21,6 +21,10 @@ html {
   background: var(--void);
 }
 
+[hidden] {
+  display: none !important; /* сильнее собственного вида кнопок и списков */
+}
+
 body {
   min-height: 100vh;
   min-height: 100dvh;
@@ -186,7 +190,7 @@ body {
 @keyframes arrive {
   from {
     opacity: 0;
-    transform: translateY(12px);
+    transform: translateY(-12px);
   }
 }
 
@@ -334,20 +338,29 @@ select {
   font-size: 16px;
 }
 
-/* Системный вид поля даты в iOS не учитывает отступы в ширине: поле вылезает из колонки на соседей. */
-input[type='date'] {
+/* Системный вид полей в iOS не учитывает заданные размеры: дата шире колонки, а списки ниже остальных полей. */
+input[type='date'],
+select {
   min-width: 0;
   max-width: 100%;
   appearance: none;
 }
 
-/* Только iOS. Без отступов поле не станет шире, даже если браузер оставит системный вид. */
-@supports (-webkit-touch-callout: none) {
-  input[type='date'] {
-    height: 48px;
-    padding: 0;
-    text-align: center;
-  }
+select {
+  padding-right: 38px;
+  background:
+    linear-gradient(45deg, transparent 50%, var(--dust) 50%) right 20px center / 6px 6px no-repeat,
+    linear-gradient(-45deg, transparent 50%, var(--dust) 50%) right 14px center / 6px 6px no-repeat,
+    var(--panel);
+  text-overflow: ellipsis;
+}
+
+/* iOS добавляет дате собственные поля, из-за них текст стоит не по центру. */
+input::-webkit-date-and-time-value {
+  min-height: 24px;
+  margin: 0;
+  line-height: 24px;
+  text-align: center;
 }
 
 input::placeholder {
@@ -626,17 +639,49 @@ button.avatar:hover {
   white-space: nowrap;
 }
 
-/* Уведомления лежат поверх страницы, но не перехватывают нажатия. */
+input[type='date'] {
+  height: 48px; /* как у списков рядом */
+}
+
+.nothing:not(:empty) {
+  margin-bottom: 18px;
+}
+
+.next-day {
+  margin-top: 14px;
+}
+
+#main[aria-busy='true'] {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+/* Почему в этот день нельзя забронировать и когда можно. */
+.day-note {
+  padding-bottom: 8px;
+}
+
+.day-note p,
+.nothing p {
+  margin: 0;
+}
+
+/* Уведомления лежат вверху поверх всего, даже открытого окна, но не перехватывают нажатия. */
 .toasts {
-  position: fixed;
-  right: 16px;
-  bottom: calc(20px + env(safe-area-inset-bottom));
-  left: 16px;
-  z-index: 2;
-  display: grid;
+  inset: calc(12px + env(safe-area-inset-top) + var(--shift, 0px)) 16px auto;
   gap: 8px;
   justify-items: center;
+  width: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  overflow: visible;
   pointer-events: none;
+}
+
+.toasts:popover-open {
+  display: grid;
 }
 
 .toast {
@@ -646,8 +691,14 @@ button.avatar:hover {
   border-radius: 12px;
   color: var(--star);
   background: #16233b;
+  box-shadow: 0 6px 20px #03060c99;
   font-size: 15px;
   line-height: 1.4;
+}
+
+.toast.failed {
+  border-color: var(--alarm);
+  background: #3b1a22;
 }
 
 @media (width <= 560px) {
@@ -1053,10 +1104,6 @@ button.room[aria-pressed='true'] {
   grid-column: 1 / -1;
 }
 
-.notice {
-  margin: 0 0 12px;
-}
-
 /* ---- Отчёт ---- */
 h3 {
   margin: 24px 0 4px;
@@ -1145,9 +1192,12 @@ progress {
     gap: 0 8px;
   }
 
-  .triple select,
   .triple input {
     padding-inline: 8px;
+  }
+
+  .triple select {
+    padding-inline: 8px 30px;
   }
 
   .chips button {

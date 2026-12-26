@@ -174,7 +174,7 @@ test('[M2][UF-522] два администратора с открытыми э�
     await route.continue();
   });
   await form.getByRole('button', { name: 'Забронировать' }).click();
-  await expect(form.getByRole('alert')).toHaveText('Это время уже занято, выберите другое');
+  await expect(page.getByRole('alert')).toHaveText('Это время уже занято, выберите другое');
   await expect(form.getByLabel('Фамилия')).toHaveValue('Поздний'); // вводить заново не нужно
   await form.getByRole('button', { name: 'Закрыть' }).click();
   await expect(block(page, 'Быстрый Клиент')).toBeVisible();

@@ -1,6 +1,6 @@
 import { defineConfig, devices } from '@playwright/test';
 
-const ui = { testMatch: /(admin|client|flows|team|google|quality|scenario)\.spec\.js/ };
+const ui = { testMatch: /(admin|client|flows|team|google|quality|scenario|possible)\.spec\.js/ };
 const extra = process.env.ALL_BROWSERS
   ? [
       { name: 'firefox', ...ui, use: devices['Desktop Firefox'] },

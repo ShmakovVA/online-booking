@@ -285,7 +285,7 @@ test('[P1] частые запросы идут по индексам и не п
   bookings.bookingsBetween(spy, 1, 0, 1);
   bookings.waiting(spy, 1, 0);
   bookings.clientBookings(spy, 1);
-  bookings.dayForClients(spy, business, '2027-01-15', 0);
+  bookings.freeDates(spy, business, { date: '2027-01-15', days: 7, now: 0 });
   nextAttemptAt(spy);
   createGoogle(spy, { required: true, publicUrl: '' }).lastPhone({ sub: 'x' });
   assert.equal(plans.length, 9);

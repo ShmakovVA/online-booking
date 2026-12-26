@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { addDays, DAY_MS, dayStart, localTime, plusWeeks, STEP_MIN, STEP_MS } from '../../public/time.js';
+import { addDays, DAY_MS, dayStart, localTime, parseDate, plusWeeks, STEP_MIN, STEP_MS } from '../../public/time.js';
 import { HttpError } from '../errors.js';
 import { calculate, isOpen, rateAt } from './pricing.js';
 import { activeRooms, findRoom } from './rooms.js';
@@ -8,6 +8,7 @@ import { activeRooms, findRoom } from './rooms.js';
 export const CLIENT_DAYS = 60;
 const ADMIN_DAYS = 366;
 const MAX_MINUTES = 1440;
+const SEARCH_DAYS = 14; // на сколько дней вперёд искать ближайший свободный
 const MAX_REPEAT = 52;
 const MAX_UPCOMING = 20;
 
@@ -329,33 +330,97 @@ export const clientBookings = (db, userId) =>
     )
     .all(userId);
 
-/** Получасы одного дня для страницы клиента: цена и свободно ли. Кто занял время, клиент не видит. */
-export function dayForClients(db, business, date, now) {
+/**
+ * Получасы залов за days дней: цена и сколько минут подряд свободно, если начать в этот момент (0: начать нельзя).
+ * Учитывает часы работы, прошедшее время, брони и сутки после последнего дня: бронь может идти через полночь.
+ */
+function roomSlots(db, business, rooms, { date, days = 1, now, exceptId = 0 }) {
   const from = dayStart(date, business.timezone);
-  const to = dayStart(addDays(date, 1), business.timezone);
+  const to = dayStart(addDays(date, days), business.timezone);
+  const end = to + DAY_MS;
   const cells = [];
-  for (let at = from; at < to; at += STEP_MS) cells.push({ at, ...localTime(at, business.timezone) });
+  for (let at = from; at < end; at += STEP_MS) cells.push({ at, ...localTime(at, business.timezone) });
   const taken = Map.groupBy(
     db
       .prepare(
         `SELECT room_id, starts_at, ends_at FROM bookings
-         WHERE business_id = ? AND starts_at < ? AND starts_at > ? AND ends_at > ? AND status <> 'cancelled'`,
+         WHERE business_id = ? AND starts_at < ? AND starts_at > ? AND ends_at > ? AND status <> 'cancelled' AND id <> ?`,
       )
-      .all(business.id, to, from - DAY_MS, from),
+      .all(business.id, end, from - DAY_MS, from, exceptId),
     (b) => b.room_id,
   );
-  return activeRooms(db, business.id).map(({ id, name, location, minMinutes, discounts, ...room }) => ({
+  return rooms.map((room) => {
+    const busy = taken.get(room.id) ?? [];
+    const slots = [];
+    let minutes = 0;
+    for (const cell of cells.toReversed()) {
+      const isFree = cell.at > now && busy.every((b) => !(b.starts_at <= cell.at && b.ends_at > cell.at));
+      minutes = isFree && isOpen(room, cell) ? Math.min(minutes + STEP_MIN, MAX_MINUTES) : 0;
+      if (cell.at < to && isOpen(room, cell)) {
+        slots.push({ at: cell.at, date: cell.date, price: rateAt(room, cell), minutes });
+      }
+    }
+    return slots.toReversed();
+  });
+}
+
+/** Помещается ли бронь: не короче минимальной для зала и не дальше разрешённого срока. */
+const fits = (room, slot, lastAt) => slot.minutes >= room.minMinutes && slot.at <= lastAt;
+
+/** Для каждого открытого зала: ближайший день, начиная с date, когда его можно забронировать, либо null. */
+export function nearestFree(db, business, { date, now, days = ADMIN_DAYS, exceptId = 0 }) {
+  const today = localTime(now, business.timezone).date;
+  const [, from] = [date, today].toSorted((a, b) => a.localeCompare(b));
+  const lastAt = now + days * DAY_MS;
+  const found = new Map(activeRooms(db, business.id).map((room) => [room.id, { room, date: null }]));
+  // Обычно свободное время есть в тот же день, поэтому дальше ищем только для оставшихся залов.
+  for (const step of [
+    { date: from, days: 1 },
+    { date: addDays(from, 1), days: SEARCH_DAYS },
+  ]) {
+    const left = [...found.values()].filter((x) => !x.date);
+    if (left.length === 0) break;
+    const rooms = left.map((x) => x.room);
+    const slots = roomSlots(db, business, rooms, { ...step, now, exceptId });
+    for (const [i, x] of left.entries()) x.date = slots[i].find((slot) => fits(x.room, slot, lastAt))?.date ?? null;
+  }
+  return [...found].map(([roomId, x]) => ({ roomId, date: x.date }));
+}
+
+/** Залы и их свободное время для страницы клиента. Кто занял время, клиент не видит. */
+export function dayForClients(db, business, date, now) {
+  const rooms = activeRooms(db, business.id);
+  const slots = roomSlots(db, business, rooms, { date, now });
+  const nearest = nearestFree(db, business, { date, now, days: CLIENT_DAYS });
+  return rooms.map(({ id, name, location, minMinutes, discounts }, i) => ({
     id,
     name,
     location,
     minMinutes,
     discounts,
-    slots: cells
-      .filter((cell) => isOpen(room, cell))
-      .map((cell) => ({
-        at: cell.at,
-        price: rateAt(room, cell),
-        free: cell.at > now && !taken.get(id)?.some((b) => b.starts_at <= cell.at && b.ends_at > cell.at),
-      })),
+    nextDate: nearest[i].date,
+    slots: slots[i].map(({ at, price, minutes }) => ({ at, price, minutes })),
   }));
+}
+
+/** Дни из ближайших days, когда свободен хотя бы один зал. */
+export function freeDates(db, business, { date, days, now }) {
+  const rooms = activeRooms(db, business.id);
+  const slots = roomSlots(db, business, rooms, { date, days, now });
+  return [
+    ...new Set(rooms.flatMap((room, i) => slots[i].filter((s) => fits(room, s, Infinity)).map((s) => s.date))),
+  ].toSorted((a, b) => a.localeCompare(b));
+}
+
+/** Когда в этом зале можно начать и на сколько: только возможные варианты. exceptId: бронь, которую переносят. */
+export function possibleStarts(db, business, { roomId, date, exceptId, now }) {
+  if (parseDate(date) === null) throw new HttpError(400, 'Проверьте дату');
+  const room = findRoom(db, business.id, roomId);
+  const [slots] = room.active ? roomSlots(db, business, [room], { date, now, exceptId }) : [[]];
+  const starts = slots.filter((slot) => fits(room, slot, now + ADMIN_DAYS * DAY_MS));
+  const nearest = nearestFree(db, business, { date, now, exceptId });
+  return {
+    starts: starts.map(({ at, minutes }) => ({ at, minutes })),
+    nextDate: nearest.find((x) => x.roomId === room.id)?.date ?? null,
+  };
 }

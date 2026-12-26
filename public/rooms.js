@@ -1,6 +1,20 @@
-import { api, chips, choice, clock, field, form, h, hoursText, keepFocus, money, openDialog, post } from './dom.js';
+import {
+  api,
+  chips,
+  choice,
+  clock,
+  field,
+  fill,
+  form,
+  h,
+  hoursText,
+  keepFocus,
+  money,
+  openDialog,
+  post,
+} from './dom.js';
 import { STEP_MIN } from './time.js';
-import { copyWhenReady, toast } from './toast.js';
+import { copyWhenReady, toast, toastError } from './toast.js';
 
 const DAYS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 const FULL_DAYS = ['Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота', 'Воскресенье'];
@@ -20,20 +34,29 @@ const NEW_ROOM = {
 const remove = (label, onclick) =>
   h('button', { type: 'button', className: 'link', ariaLabel: label, onclick }, 'Убрать');
 
+/** Начало и конец отрезка. Конец всегда позже начала, поэтому лишних вариантов в списке нет. */
+function period([fromLabel, toLabel], range, properties, save) {
+  const [from, to] = range;
+  const after = (start) => TIMES.filter(([m]) => Number(m) > start);
+  const end = choice(
+    toLabel,
+    { ...properties, onchange: (e) => save(1, Number(e.target.value)) },
+    after(from),
+    String(to),
+  );
+  const select = end.querySelector('select');
+  const onchange = (e) => {
+    const start = Number(e.target.value);
+    const last = Math.max(Number(select.value), Math.min(start + 60, DAY_MIN));
+    save(0, start);
+    save(1, last);
+    fill(select, after(start), String(last));
+  };
+  return [choice(fromLabel, { ...properties, onchange }, TIMES.slice(0, -1), String(from)), end];
+}
+
 /** Часы работы: по строке на день недели. */
 function hoursEditor(state, redraw) {
-  const time = (day, index, label) =>
-    choice(
-      label,
-      {
-        disabled: !Object.hasOwn(state.hours, day),
-        onchange: (e) => {
-          state.hours[day][index] = Number(e.target.value);
-        },
-      },
-      TIMES,
-      String(state.hours[day]?.[index] ?? (index ? 1320 : 540)),
-    );
   const row = (name, i) => {
     const day = i + 1;
     const toggle = h('input', {
@@ -49,8 +72,14 @@ function hoursEditor(state, redraw) {
       'div',
       { className: 'hours-row' },
       h('label', { className: 'check' }, toggle, h('span', {}, DAYS[i])),
-      time(day, 0, `${name}, открытие`),
-      time(day, 1, `${name}, закрытие`),
+      period(
+        [`${name}, открытие`, `${name}, закрытие`],
+        state.hours[day] ?? [540, 1320],
+        { disabled: !Object.hasOwn(state.hours, day) },
+        (index, minute) => {
+          state.hours[day][index] = minute;
+        },
+      ),
     );
   };
   const spread = () => {
@@ -85,8 +114,9 @@ function rulesEditor(state, redraw) {
       h(
         'div',
         { className: 'triple' },
-        choice('С', { onchange: (e) => (r.from = Number(e.target.value)) }, TIMES, String(r.from)),
-        choice('До', { onchange: (e) => (r.to = Number(e.target.value)) }, TIMES, String(r.to)),
+        period(['С', 'До'], [r.from, r.to], {}, (index, minute) => {
+          r[index ? 'to' : 'from'] = minute;
+        }),
         field('₽ за час', {
           type: 'number',
           min: 0,
@@ -294,7 +324,7 @@ function addressSection(b, locations, reload) {
       await reload();
       toast(`Адрес удалён: ${l.name}`);
     } catch (error) {
-      toast(error.message);
+      toastError(error);
     }
   };
   const button = (text, l, onclick) =>
@@ -387,7 +417,7 @@ export function roomsPanel(b, { rooms, locations, promos }, reload) {
       h(
         'div',
         { className: 'section-head' },
-        h('h2', {}, 'Залы и тарифы'),
+        h('h2', {}, `Залы и тарифы: ${b.name}`),
         h('button', { type: 'button', className: 'small', onclick: () => edit(null) }, 'Добавить зал'),
       ),
       rooms.map((r) => row(r)),

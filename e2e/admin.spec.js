@@ -49,7 +49,7 @@ test('[R1.1][UF-103] неверный телефон и неверный код:
   await fillPerson(form, { ...person('Ольга'), phone: '123' });
   await form.getByLabel('Название бизнеса').fill('Студия');
   await form.getByRole('button', { name: 'Продолжить' }).click();
-  await expect(form.getByRole('alert')).toHaveText('Проверьте номер телефона');
+  await expect(page.getByRole('alert')).toHaveText('Проверьте номер телефона');
   await form.getByLabel('Телефон').fill(person().phone);
   await form.getByRole('button', { name: 'Продолжить' }).click();
   await confirmCode(page, '1234');
@@ -118,7 +118,7 @@ test('[R1.3][R1.4][UF-401] зал: название, адрес, часы по �
   const slug = (await clientLink(page).getAttribute('href')).split('/c/', 2)[1];
   expect(slug).toMatch(/^[\w-]{8}$/);
   await openTab(page, 'Залы');
-  await expect(box(page, 'Залы и тарифы')).toContainText('Арбат, 10 · Пн, Вт, Ср, Чт, Пт, часы по дням');
+  await expect(box(page, 'Залы и тарифы: Студия')).toContainText('Арбат, 10 · Пн, Вт, Ср, Чт, Пт, часы по дням');
   await page.reload();
   await page.getByRole('button', { name: 'Изменить: Зеркальный' }).click();
   await expect(dialog(page).getByLabel('Понедельник, закрытие')).toHaveValue('1440');
@@ -127,7 +127,7 @@ test('[R1.3][R1.4][UF-401] зал: название, адрес, часы по �
   await expect(dialog(page).getByLabel('Пятница, открытие')).toHaveValue('720');
   await dialog(page).getByRole('button', { name: 'Сохранить' }).click();
   await expectToast(page, 'Зал сохранён: Зеркальный');
-  await expect(box(page, 'Залы и тарифы')).toContainText('12:00–24:00');
+  await expect(box(page, 'Залы и тарифы: Студия')).toContainText('12:00–24:00');
   const { rooms } = (await apiClient(app.url).get(`/api/businesses/${slug}`)).data;
   expect(rooms[0]).toMatchObject({ name: 'Зеркальный', location: 'Арбат, 10' });
 });
@@ -147,11 +147,11 @@ test('[R1.3][UF-402] ещё пять залов по образцу сущест
   await dialog(page).getByLabel('Сколько одинаковых залов создать').fill('5');
   await dialog(page).getByRole('button', { name: 'Создать', exact: true }).click();
   await expectToast(page, 'Залы созданы: 5');
-  await expect(box(page, 'Залы и тарифы').locator('.row')).toHaveCount(6);
+  await expect(box(page, 'Залы и тарифы: Студия').locator('.row')).toHaveCount(6);
   await page.getByRole('button', { name: 'Изменить: Малый 5' }).click();
   await dialog(page).getByLabel('Открыт для бронирования').uncheck();
   await dialog(page).getByRole('button', { name: 'Сохранить' }).click();
-  await expect(box(page, 'Залы и тарифы')).toContainText('Малый 5 (закрыт для бронирования)');
+  await expect(box(page, 'Залы и тарифы: Студия')).toContainText('Малый 5 (закрыт для бронирования)');
   const { rooms } = (await apiClient(app.url).get(`/api/businesses/${c.slug}`)).data;
   expect(rooms.map((r) => r.name)).toEqual(['Зал 1', 'Малый 1', 'Малый 2', 'Малый 3', 'Малый 4']);
 });
@@ -174,7 +174,7 @@ test('[R3.1][R3.2][R3.3][UF-406] тарифы: вечер, выходные и �
   await form.getByLabel('Скидка, %').fill('15');
   await form.getByRole('button', { name: 'Сохранить' }).click();
   // второй тариф всё ещё включает воскресенье и пересекается с первым
-  await expect(form.getByRole('alert')).toHaveText('Тарифы пересекаются по дням и времени. Разведите их');
+  await expect(page.getByRole('alert')).toHaveText('Тарифы пересекаются по дням и времени. Разведите их');
   await chip(page, 'Дни тарифа 2', 'Вс').click();
   await form.getByRole('button', { name: 'Сохранить' }).click();
   await expectToast(page, 'Зал сохранён');
@@ -215,7 +215,7 @@ test('[R2.4][R2.3][R3.4][UF-503] бронь из ячейки календаря
   await openDay(page, c.date);
   await page.getByRole('button', { name: 'Зал 1, 17:00, свободно' }).click();
   const form = dialog(page);
-  await expect(form.getByLabel('Начало')).toHaveValue('1020');
+  await expect(form.getByLabel('Начало')).toHaveValue(String(c.at(17)));
   await form.getByLabel('Длительность').selectOption('2 ч');
   await expect(form.locator('.price-line').first()).toContainText('17:00–18:00');
   await expect(form.locator('.total')).toContainText(/3\s000/);
@@ -237,9 +237,11 @@ test('[R2.5][R2.7][UF-505] перенос и отмена на экране', as
   await openDay(page, c.date);
   await block(page, 'Иван Смирнов').click();
   await dialog(page).getByRole('button', { name: 'Перенести' }).click();
-  await dialog(page).getByLabel('Начало').selectOption('15:00');
-  await expect(dialog(page).getByText('Это время уже занято')).toBeVisible();
+  // Своё время переносимой брони свободно, а занятого другим клиентом в списке нет.
+  await expect(dialog(page).getByLabel('Начало')).toHaveValue(String(c.at(12)));
+  await expect(dialog(page).getByLabel('Начало').getByRole('option', { name: '15:00' })).toHaveCount(0);
   await dialog(page).getByLabel('Зал').selectOption('Зал 2');
+  await dialog(page).getByLabel('Начало').selectOption('15:00');
   await expect(dialog(page).locator('.total').last()).toContainText(/1\s500/);
   await dialog(page).getByRole('button', { name: 'Перенести' }).click();
   await expectToast(page, 'Бронь перенесена');
@@ -367,7 +369,7 @@ test('[R4.1][N9][UF-1105] после создания первого зала с
   await page.evaluate(() => navigator.clipboard.writeText('прежнее'));
   await page.route('**/api/admin/rooms?*', (route) => route.abort(), { times: 1 });
   await create(page);
-  await expect(box(page, 'Первый зал').getByRole('alert')).toContainText('Нет связи');
+  await expect(page.getByRole('alert')).toContainText('Нет связи');
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('прежнее');
   await create(page);
   await expectToast(page, 'Календарь готов. Ссылка для клиентов скопирована');

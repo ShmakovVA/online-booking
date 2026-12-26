@@ -30,6 +30,7 @@ export const rental = ({ db, emit, google, businesses, access, need }) => {
       now,
       bookings: bookings.bookingsBetween(db, business.id, from, to),
       waiting: bookings.waiting(db, business.id, now),
+      nearest: bookings.nearestFree(db, business, { date, now }),
     };
   }
   const adminBody = ({ body }) => ({ roomId: body.roomId, startsAt: body.startsAt, minutes: body.minutes });
@@ -127,6 +128,16 @@ export const rental = ({ db, emit, google, businesses, access, need }) => {
       ],
       [
         'GET',
+        /^\/api\/admin\/slots$/,
+        (context) => {
+          const { business } = access(context);
+          const { roomId, exceptId } = quoteQuery(context.query);
+          const request = { roomId, exceptId, date: context.query.get('date'), now: context.now };
+          return bookings.possibleStarts(db, business, request);
+        },
+      ],
+      [
+        'GET',
         /^\/api\/admin\/quote$/,
         (context) => {
           const { business } = access(context);
@@ -199,6 +210,7 @@ export const rental = ({ db, emit, google, businesses, access, need }) => {
             today,
             lastDate,
             date,
+            freeDates: bookings.freeDates(db, business, { date: today, days: 7, now }),
             rooms: bookings.dayForClients(db, business, date, now),
           };
         },

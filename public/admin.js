@@ -18,7 +18,7 @@ import { planner } from './planner.js';
 import { reportPanel } from './report.js';
 import { firstRoom, roomsPanel } from './rooms.js';
 import { tabbed } from './tabs.js';
-import { toast } from './toast.js';
+import { toast, toastError } from './toast.js';
 
 let onHistory;
 let shownSlug = '';
@@ -73,7 +73,6 @@ export function home(me, phone) {
 }
 
 function adminsSection(c, admins, reload) {
-  const error = h('p', { className: 'error' });
   return h(
     'section',
     {},
@@ -101,8 +100,8 @@ function adminsSection(c, admins, reload) {
                   await post(`/admin/admins/${a.id}/remove?business=${c.slug}`);
                   await reload();
                   toast(`Доступ закрыт: ${a.firstName} ${a.lastName}`);
-                } catch (error_) {
-                  error.textContent = error_.message;
+                } catch (error) {
+                  toastError(error);
                 }
               },
             },
@@ -110,7 +109,6 @@ function adminsSection(c, admins, reload) {
           ),
       ),
     ),
-    error,
     c.isOwner
       ? [
           h('p', { className: 'muted' }, 'Коллега войдёт по своему телефону и сможет вести этот бизнес вместе с вами.'),
@@ -171,7 +169,13 @@ function headingSection(me, list, current) {
     h('option', { value: '' }, '＋ Новый бизнес'),
   );
   select.addEventListener('change', () => {
-    if (select.value) return openBusiness(me, select.value);
+    if (select.value) {
+      return openBusiness(me, select.value).catch((error) => {
+        select.value = current.slug; // не открылся: всё остаётся на прежнем бизнесе
+        history.back();
+        toastError(error);
+      });
+    }
     select.value = current.slug; // «Новый бизнес» не бизнес: в списке остаётся открытый
     creation.hidden = false;
     nameField.querySelector('input').focus();
@@ -198,9 +202,11 @@ function followHistory(me) {
 
 /** Выбранный бизнес хранится в адресе, чтобы пережить обновление страницы. */
 function openBusiness(me, slug) {
-  history.pushState(null, '', `/admin?business=${slug}`);
+  history.pushState(null, '', `/admin?business=${slug}${location.hash}`); // открытый раздел остаётся
   return admin(me, slug);
 }
+
+let request = 0;
 
 export async function admin(me, slug = '') {
   if (!me.user) {
@@ -214,12 +220,18 @@ export async function admin(me, slug = '') {
   }
   if (!me.isAdmin) return home(me);
   let data;
+  const current = ++request;
+  main.ariaBusy = 'true'; // данные прежнего бизнеса гаснут, пока грузится новый
   try {
     data = await api(`/admin?business=${slug}`);
   } catch (error) {
+    if (current !== request) return;
     if (!slug || error.status !== 403) throw error;
     return openBusiness(me, ''); // ссылка на бизнес, к которому доступа больше нет
+  } finally {
+    if (current === request) main.ariaBusy = null;
   }
+  if (current !== request) return; // уже выбрали другой бизнес
   followHistory(me);
   const { business: b, businesses, rooms, admins, day } = data;
   const reload = () => admin(me, b.slug);
@@ -231,6 +243,7 @@ export async function admin(me, slug = '') {
       'Проверьте часы и цену. После создания зала заработает ссылка для клиентов.',
     );
     const done = async (message) => {
+      history.replaceState(null, '', location.pathname + location.search); // готов календарь, его и открываем
       await reload();
       scrollTo(0, 0);
       toast(message);

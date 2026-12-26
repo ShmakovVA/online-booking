@@ -1,5 +1,5 @@
 import { api, choice, field, fmt, form, h, post, when } from './dom.js';
-import { copyWhenReady, toast } from './toast.js';
+import { copyWhenReady, toast, toastError } from './toast.js';
 
 const TYPE = {
   'booking.created': 'создание',
@@ -173,5 +173,5 @@ export function integrationPanel(b, bookings, refreshCalendar) {
     }
     drawJournal(data);
   }
-  return { content: [mock, keys, journal], load: () => load().catch((error) => toast(error.message)) };
+  return { content: [mock, keys, journal], load: () => load().catch(toastError) };
 }

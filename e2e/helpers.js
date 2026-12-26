@@ -175,7 +175,7 @@ export async function makeStudio(url, room = {}, businessName = 'Студия') 
     },
     isFree: async (hour = 12) => {
       const page = (await apiClient(url).get(`/api/businesses/${business.slug}?date=${date}`)).data;
-      return page.rooms.find((r) => r.id === roomId)?.slots.find((s) => s.at === at(hour))?.free;
+      return page.rooms.find((r) => r.id === roomId)?.slots.find((s) => s.at === at(hour))?.minutes > 0;
     },
   };
 }
@@ -335,6 +335,25 @@ export const clientLink = (page) => page.locator('.share a');
 
 export async function expectToast(page, text) {
   await expect(page.locator('.toast').filter({ hasText: text })).toBeVisible();
+}
+
+/** Ошибка: уведомление вверху экрана поверх всего, даже открытого окна. */
+export async function expectError(page, text) {
+  const item = page.getByRole('alert').filter({ hasText: text });
+  await expect(item).toBeVisible();
+  // Повтор той же ошибки заменяет уведомление, поэтому ищем его заново при каждой попытке.
+  const isOnTop = () =>
+    page.evaluate((wanted) => {
+      const el = [...document.querySelectorAll('.toast')].find((x) => x.textContent.includes(wanted));
+      if (!el) return false;
+      const { top, bottom, left, width } = el.getBoundingClientRect();
+      const layer = el.parentElement;
+      layer.style.pointerEvents = 'auto'; // иначе уведомление прозрачно и для этой проверки
+      const found = document.elementFromPoint(left + width / 2, (top + bottom) / 2);
+      layer.style.pointerEvents = '';
+      return top >= 0 && bottom < innerHeight / 2 && found === el;
+    }, text);
+  await expect.poll(isOnTop).toBe(true);
 }
 
 /** Пункт меню профиля. */

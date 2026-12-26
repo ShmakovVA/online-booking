@@ -44,7 +44,7 @@ async function securedStudio({ google, url }) {
   const slot = { roomId: roomIds[0], startsAt: dayStart(date, TZ) + 12 * HOUR };
   const isFree = async () => {
     const page = (await apiClient(url).get(`/api/businesses/${business.slug}?date=${date}`)).data;
-    return page.rooms[0].slots.find((s) => s.at === slot.startsAt).free;
+    return page.rooms[0].slots.find((s) => s.at === slot.startsAt).minutes > 0;
   };
   return { admin, owner, slug: business.slug, date, slot, isFree };
 }
