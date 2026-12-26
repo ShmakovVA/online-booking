@@ -364,16 +364,24 @@ function grid(b, rooms, day, open) {
       const start = Math.max(0, (x.startsAt - shown[0].at) / STEP_MS);
       const end = Math.min(shown.length, (x.endsAt - shown[0].at) / STEP_MS);
       const name = `${x.firstName} ${x.lastName}`;
+      const from = time(x.startsAt, b.timezone);
+      const till = span(x.startsAt, x.endsAt, b.timezone).slice(from.length);
       const block = h(
         'button',
         {
           type: 'button',
           className: `block ${x.status.replace('_', '-')}`,
-          title: `${span(x.startsAt, x.endsAt, b.timezone)}, ${name}`,
+          title: `${from}${till}, ${name}, ${STATUS[x.status]}${x.paymentStatus === 'paid' ? ', оплачено' : ''}`,
           onclick: () => open.booking(x),
         },
         h('span', {}, name),
-        h('small', {}, `${span(x.startsAt, x.endsAt, b.timezone)}${x.paymentStatus === 'paid' ? ' ₽' : ''}`),
+        h(
+          'small',
+          {},
+          from,
+          h('span', { className: 'till' }, till),
+          x.paymentStatus === 'paid' && h('span', { className: 'paid' }, ' ₽'),
+        ),
       );
       return place(block, start, end - start);
     });
