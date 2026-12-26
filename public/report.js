@@ -1,4 +1,4 @@
-import { api, field, h, hoursText, money } from './dom.js';
+import { api, field, h, hoursText, latest, money } from './dom.js';
 import { addDays } from './time.js';
 import { toastError } from './toast.js';
 
@@ -44,6 +44,7 @@ export function reportPanel(b, today) {
         h('progress', { max: 100, value: Math.min(r.load, 100) }),
       ),
     );
+  const last = latest();
   async function load() {
     try {
       const query = new URLSearchParams({
@@ -51,7 +52,9 @@ export function reportPanel(b, today) {
         from: from.querySelector('input').value,
         to: to.querySelector('input').value,
       });
-      const { rooms, locations, total } = await api(`/admin/report?${query}`);
+      const report = await last(api(`/admin/report?${query}`));
+      if (!report) return; // период уже изменили
+      const { rooms, locations, total } = report;
       result.replaceChildren(
         h(
           'div',

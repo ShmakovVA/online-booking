@@ -25,6 +25,23 @@ export async function api(path, method = 'GET', body) {
   return data;
 }
 
+/**
+ * Защита от гонок: ответы приходят в любом порядке, а нужен только ответ на последний выбор.
+ * @returns {<T>(answer: Promise<T>) => Promise<T | undefined>} undefined, если выбор уже сменился
+ */
+export function latest() {
+  let last;
+  return async (answer) => {
+    last = answer;
+    try {
+      const value = await answer;
+      return last === answer ? value : undefined;
+    } catch (error) {
+      if (last === answer) throw error;
+    }
+  };
+}
+
 export const post = (path, body = {}) => api(path, 'POST', body);
 export const browserTz = () => new Intl.DateTimeFormat().resolvedOptions().timeZone;
 export const fmt = (ms, timeZone, options) => new Intl.DateTimeFormat('ru-RU', { timeZone, ...options }).format(ms);

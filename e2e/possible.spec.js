@@ -241,3 +241,78 @@ test('[N2][N8][UF-415] кнопки в списках стоят одним ст
   const button = await row.getByRole('button').boundingBox();
   expect(button.x).toBeGreaterThanOrEqual(text.x + text.width);
 });
+
+/** Ответ на первый подходящий запрос задерживается: он придёт последним. */
+async function holdFirst(page, url) {
+  const { promise, resolve } = Promise.withResolvers();
+  await page.route(
+    url,
+    async (route) => {
+      await promise;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  return async () => {
+    const late = page.waitForResponse(url);
+    resolve();
+    await (await late).finished();
+    await page.evaluate(() => new Promise((done) => setTimeout(done, 100)));
+  };
+}
+
+test('[M6][N4][UF-528] быстрые нажатия стрелок: каждое считается, опоздавший ответ не возвращает прежний день', async ({
+  page,
+  app,
+}) => {
+  const c = await makeStudio(app.url);
+  await c.adminBook(12, person('Иван', 'Смирнов'));
+  await loginUi(page, c.owner.phone, '/admin');
+  const date = page.locator('.calendar').getByLabel('Дата');
+  const today = await date.inputValue();
+  const release = await holdFirst(page, `**/api/admin/day?*date=${addDays(today, 1)}`);
+  const next = page.getByRole('button', { name: 'Следующий день' });
+  await next.click();
+  await expect(date).toHaveValue(addDays(today, 1)); // дата меняется сразу, ответа ещё нет
+  await expect(page.locator('section.calendar')).toHaveAttribute('aria-busy', 'true');
+  for (let i = 0; i < 6; i++) await next.click();
+  await expect(date).toHaveValue(c.date);
+  await expect(block(page, 'Иван Смирнов')).toBeVisible();
+  await release();
+  await expect(date).toHaveValue(c.date);
+  await expect(block(page, 'Иван Смирнов')).toBeVisible();
+  await expect(page.locator('section.calendar')).not.toHaveAttribute('aria-busy', 'true');
+
+  // Нет связи: дата возвращается к тому дню, который на экране.
+  await page.route('**/api/admin/day?*', (route) => route.abort());
+  await next.click();
+  await expectError(page, 'Нет связи с сервером');
+  await expect(date).toHaveValue(c.date);
+});
+
+test('[R4.2][N4][UF-628] клиент быстро меняет дату и длительность: показан последний выбор', async ({ page, app }) => {
+  const c = await makeStudio(app.url);
+  const { date: today } = localTime(Date.now(), TZ);
+  await page.goto(`/c/${c.slug}`);
+  const days = page.getByRole('group', { name: 'Дата' }).getByRole('button');
+  await expect(days.nth(1)).toBeEnabled();
+  const releaseDay = await holdFirst(page, `**/api/businesses/*?date=${addDays(today, 1)}`);
+  await days.nth(1).click();
+  await expect(days.nth(1)).toHaveAttribute('aria-pressed', 'true');
+  await days.nth(3).click();
+  await releaseDay();
+  await expect(days.nth(3)).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByLabel('Другая дата')).toHaveValue(addDays(today, 3));
+
+  await chip(page, 'Зал', 'Зал 1').click();
+  const releasePrice = await holdFirst(page, '**/quote?*minutes=60*');
+  await chip(page, 'Начало', '12:00').click();
+  await chip(page, 'Длительность', '3 ч').click();
+  await expect(page.locator('.total')).toContainText(/3\s000/);
+  await releasePrice();
+  await fillPerson(page, person('Анна', 'Орлова'));
+  await page.getByRole('button', { name: 'Забронировать' }).click();
+  await page.getByLabel('Код', { exact: true }).fill('0000');
+  await page.getByRole('button', { name: 'Подтвердить' }).click();
+  await expect(page.getByRole('heading', { name: 'Зал забронирован' })).toBeVisible();
+});

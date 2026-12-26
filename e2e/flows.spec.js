@@ -420,19 +420,32 @@ test('[P1][UF-1118] забытая вкладка обновляется реж�
   await loginUi(page, c.owner.phone, '/admin');
   await expect(page.locator('.planner')).toBeVisible();
   let polls = 0;
+  let waiting = 0;
+  /** Часы идут шагами: следующий запрос не уходит, пока нет ответа на прежний. */
+  const run = async (ms) => {
+    for (let passed = 0; passed < ms; passed += 1000) {
+      await page.clock.runFor(1000);
+      await expect.poll(() => waiting).toBe(0);
+    }
+  };
   page.on('request', (r) => {
-    if (r.url().includes('/api/admin/day')) polls++;
+    if (!r.url().includes('/api/admin/day')) return;
+    polls++;
+    waiting++;
   });
-  await page.clock.runFor(30_000);
-  await expect.poll(() => polls).toBeGreaterThanOrEqual(9);
-  await page.clock.runFor(35_000);
+  page.on('requestfinished', (r) => {
+    if (r.url().includes('/api/admin/day')) waiting--;
+  });
+  await run(30_000);
+  expect(polls).toBeGreaterThanOrEqual(9);
+  await run(35_000);
   polls = 0;
-  await page.clock.runFor(60_000);
+  await run(60_000);
   expect(polls).toBeGreaterThanOrEqual(2);
   expect(polls).toBeLessThanOrEqual(3);
   await page.keyboard.press('Shift');
   polls = 0;
-  await page.clock.runFor(30_000);
+  await run(30_000);
   expect(polls).toBeGreaterThanOrEqual(9);
 });
 

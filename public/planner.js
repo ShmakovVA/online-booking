@@ -7,6 +7,7 @@ import {
   form,
   h,
   hoursText,
+  latest,
   money,
   nameFields,
   nextDay,
@@ -411,6 +412,11 @@ function dayName({ date, today }) {
 /** Единый календарь. Обновляется сам: рядом могут работать другие администраторы, клиенты и внешняя система. */
 export function planner(b, rooms, initial, badge) {
   let day = initial;
+  let wanted = initial.date; // выбранный день; day: загруженный
+  let pending = 0;
+  let isOwn = false; // следующий ответ покажет изменения, которые сделал сам администратор
+  const last = latest();
+  const section = h('section', { className: 'calendar' });
   let shown = '';
   let place = ALL;
   let refreshedAt = Date.now();
@@ -453,11 +459,11 @@ export function planner(b, rooms, initial, badge) {
     note.replaceChildren(h('p', {}, reason), actions);
     if (note.hidden) book.before(today);
     book.hidden = freeRoom() === undefined;
-    today.hidden = day.date === day.today;
   }
 
   function show(next) {
     day = next;
+    showDate();
     const view = JSON.stringify([
       next.bookings,
       next.waiting,
@@ -470,8 +476,6 @@ export function planner(b, rooms, initial, badge) {
     shown = view;
     badge.textContent = next.waiting.length > 0 ? String(next.waiting.length) : '';
     const visible = rooms.filter((r) => atPlace(r) && (r.active || next.bookings.some((x) => x.roomId === r.id)));
-    date.value = next.date;
-    title.textContent = dayName(next);
     const table = grid(b, visible, next, open);
     holder.replaceChildren(table);
     holder.hidden = !table;
@@ -494,23 +498,47 @@ export function planner(b, rooms, initial, badge) {
       ),
     );
   }
-  async function load(wanted) {
-    const next = await api(`/admin/day?business=${b.slug}&date=${wanted}`);
-    if (wanted !== day.date) remember(next);
-    // О бронях клиентов и коллег сообщаем, о своих администратор и так знает.
-    for (const x of [...next.waiting, ...next.bookings]) {
-      if (known.has(x.id)) continue;
-      known.add(x.id);
-      toast(`Новая бронь: ${x.roomName}, ${x.firstName} ${x.lastName}, ${when(x.startsAt, b.timezone)}`);
+  /** Загружает выбранный день. Ответ на прежний выбор отбрасывается. */
+  async function load() {
+    pending++;
+    try {
+      const next = await last(api(`/admin/day?business=${b.slug}&date=${wanted}`));
+      if (!next) return;
+      if (isOwn || next.date !== day.date) remember(next);
+      isOwn = false;
+      // О бронях клиентов и коллег сообщаем, о своих администратор и так знает.
+      for (const x of [...next.waiting, ...next.bookings]) {
+        if (known.has(x.id)) continue;
+        known.add(x.id);
+        toast(`Новая бронь: ${x.roomName}, ${x.firstName} ${x.lastName}, ${when(x.startsAt, b.timezone)}`);
+      }
+      show(next);
+    } finally {
+      pending--;
     }
-    show(next);
   }
-  const refresh = async () => {
-    const next = await api(`/admin/day?business=${b.slug}&date=${day.date}`);
-    remember(next);
-    show(next);
+  const refresh = () => {
+    isOwn = true;
+    return load();
   };
-  const go = (wanted) => load(wanted).catch(toastError);
+  /** Дата меняется сразу, расписание догоняет: следующее нажатие считает от выбранного дня. */
+  const go = async (date) => {
+    wanted = date;
+    showDate();
+    try {
+      await load();
+    } catch (error) {
+      wanted = day.date; // не загрузился: остаёмся на прежнем дне
+      showDate();
+      toastError(error);
+    }
+  };
+  const showDate = () => {
+    date.value = wanted;
+    title.textContent = dayName({ date: wanted, today: day.today });
+    today.hidden = wanted === day.today;
+    section.ariaBusy = wanted === day.date ? null : 'true';
+  };
   // Дата видна один раз, словами. Поле лежит поверх прозрачным: нажатие открывает календарь устройства.
   const date = h('input', {
     type: 'date',
@@ -521,7 +549,7 @@ export function planner(b, rooms, initial, badge) {
   const step = (text, label, days) =>
     h(
       'button',
-      { type: 'button', className: 'plain small tool', ariaLabel: label, onclick: () => go(addDays(day.date, days)) },
+      { type: 'button', className: 'plain small tool', ariaLabel: label, onclick: () => go(addDays(wanted, days)) },
       text,
     );
   const places = [...new Set(rooms.map((r) => r.location))].toSorted((x, y) => x.localeCompare(y));
@@ -544,7 +572,7 @@ export function planner(b, rooms, initial, badge) {
     {
       type: 'button',
       className: 'small tool main-tool',
-      onclick: () => open.create({ roomId: freeRoom(), date: day.date }),
+      onclick: () => open.create({ roomId: freeRoom(), date: wanted }),
     },
     'Забронировать',
   );
@@ -573,12 +601,14 @@ export function planner(b, rooms, initial, badge) {
   refreshTimer = setInterval(() => {
     const isIdle = Date.now() - lastActive > IDLE_AFTER_MS;
     if (document.hidden || (isIdle && Date.now() - refreshedAt < IDLE_REFRESH_MS)) return;
+    if (pending > 0) return; // ответ уже в пути
     refreshedAt = Date.now();
-    load(day.date).catch(() => {});
+    load().catch(() => {});
   }, REFRESH_MS);
 
+  section.append(bar, note, holder);
   return {
-    content: [h('section', { className: 'calendar' }, bar, note, holder), queue, shareSection(b)],
+    content: [section, queue, shareSection(b)],
     refresh,
     /** Брони, о которых экран знает сейчас: открытый день и ожидающие подтверждения. */
     known: () => [...new Map([...day.waiting, ...day.bookings].map((x) => [x.id, x])).values()],

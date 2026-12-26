@@ -11,6 +11,7 @@ import {
   h,
   hoursText,
   keepFocus,
+  latest,
   loginBox,
   main,
   money,
@@ -60,17 +61,27 @@ export async function booking(visitor, slug) {
   let page;
   let quote;
 
+  const lastPage = latest();
+  const lastQuote = latest();
+
   const load = async () => {
-    page = await api(`/businesses/${slug}?date=${state.date}`);
+    const next = await lastPage(api(`/businesses/${slug}?date=${state.date}`));
+    if (!next) return; // выбрали другой день
+    page = next;
     state.date = page.date;
     if (!room()?.slots.some((s) => s.minutes >= room().minMinutes)) state.roomId = 0; // в новый день зал занят
-    draw();
+    keepFocus(draw);
   };
   const room = () => page.rooms.find((r) => r.id === state.roomId);
 
   const pick = (date) => {
     Object.assign(state, { date, startsAt: 0, minutes: 0 });
-    load().catch(toastError);
+    if (date !== page.date) keepFocus(draw); // выбор виден сразу, залы догоняют
+    load().catch((error) => {
+      state.date = page.date; // не загрузился: остаёмся на прежнем дне
+      draw();
+      toastError(error);
+    });
   };
   const dateSection = () => {
     const days = Array.from({ length: QUICK_DAYS }, (_, i) => addDays(page.today, i));
@@ -261,7 +272,9 @@ export async function booking(visitor, slug) {
         promo: state.promo,
       });
       try {
-        quote = await api(`/businesses/${slug}/quote?${query}`);
+        const next = await lastQuote(api(`/businesses/${slug}/quote?${query}`));
+        if (!next) return; // выбрали другое время
+        quote = next;
         result.replaceChildren(priceBox(quote, page.timezone));
         box.hidden = false;
       } catch (error) {
@@ -280,12 +293,15 @@ export async function booking(visitor, slug) {
   };
 
   function draw() {
-    const r = room();
+    const isLoading = state.date !== page.date; // на экране ещё залы прежнего дня
+    const r = isLoading ? undefined : room();
     const isReady = r && state.startsAt && state.minutes;
+    const rooms = roomSection();
+    if (isLoading) rooms.ariaBusy = 'true';
     main.replaceChildren(
       h('h1', {}, page.name),
       dateSection(),
-      roomSection(),
+      rooms,
       ...(r ? [timeSection(r)] : []),
       ...(isReady ? priceSection() : []),
     );

@@ -700,7 +700,9 @@ input[type='date'] {
   margin-top: 14px;
 }
 
-#main[aria-busy='true'] {
+#main[aria-busy='true'],
+section[aria-busy='true']:not(.calendar),
+.calendar[aria-busy='true'] :is(.planner, .day-note, .main-tool) {
   opacity: 0.45;
   pointer-events: none;
 }
