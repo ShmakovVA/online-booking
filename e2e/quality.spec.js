@@ -68,6 +68,7 @@ async function visitAdmin(page, c, check) {
 }
 
 test('[N2][N5][UF-1109] страницы без горизонтальной прокрутки и нарушений доступности', async ({ page, app }) => {
+  test.setTimeout(90_000); // обходит все экраны и окна, проверка axe в WebKit на CI занимает по 2–3 секунды
   const name = 'ОченьдлинноеназваниебезпробеловчтобыпроверитьпереносНаЭкране';
   const c = await makeStudio(app.url, { name, location: name }, name);
   const p = person('Константин', 'Константинопольский');
@@ -169,6 +170,7 @@ test('[N4][UF-1001] обрыв связи: ошибка видна, повтор
 });
 
 test('[N2][UF-1110] экран 320 точек: без прокрутки вбок, кнопки не ниже 44 точек', async ({ page, app }) => {
+  test.setTimeout(90_000); // обходит все экраны и окна, проверка axe в WebKit на CI занимает по 2–3 секунды
   await page.setViewportSize({ width: 320, height: 640 });
   const c = await makeStudio(app.url, { location: 'Тверская улица, 1' });
   const p = person('Константин', 'Константинопольский');
