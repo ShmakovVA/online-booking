@@ -5,6 +5,7 @@ import {
   confirmPhone,
   field,
   form,
+  formatPhone,
   googleGate,
   h,
   loginBox,
@@ -69,7 +70,7 @@ export function home(me, phone) {
       { className: 'muted' },
       'Добавьте залы и цены, отправьте клиентам ссылку. Цену и пересечения сервис считает сам.',
     ),
-    ...(gate ? [gate] : forms),
+    gate || h('div', { className: 'columns' }, forms),
   );
 }
 
@@ -86,7 +87,7 @@ function adminsSection(c, admins, reload) {
           'div',
           {},
           `${a.firstName} ${a.lastName}`,
-          h('div', { className: 'muted' }, `${a.phone}${a.isOwner ? ', владелец' : ''}`),
+          h('div', { className: 'muted' }, `${formatPhone(a.phone)}${a.isOwner ? ', владелец' : ''}`),
         ),
         c.isOwner &&
           !a.isOwner &&
@@ -94,7 +95,7 @@ function adminsSection(c, admins, reload) {
             'button',
             {
               type: 'button',
-              className: 'plain',
+              className: 'plain small',
               onclick: async () => {
                 if (!confirm(`Закрыть доступ: ${a.firstName} ${a.lastName}?`)) return;
                 try {
@@ -155,7 +156,7 @@ function headingSection(me, list, current) {
   const nameField = field('Название нового бизнеса', { name: 'name', required: true, maxLength: 60 });
   const creation = h(
     'section',
-    { hidden: true },
+    { hidden: true, className: 'narrow' },
     h('h2', {}, 'Новый бизнес'),
     form([nameField], 'Создать бизнес', async ({ name }) => {
       const { slug } = await post('/admin/businesses', { name, timezone: browserTz() });

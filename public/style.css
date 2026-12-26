@@ -977,7 +977,7 @@ section[aria-busy='true']:not(.calendar),
   min-width: 0;
   min-height: 0;
   margin: 4px 2px;
-  padding: 2px 8px;
+  padding: 2px 5px;
   border: 1px solid var(--ice);
   border-radius: 8px;
   color: #06131d;
@@ -985,6 +985,16 @@ section[aria-busy='true']:not(.calendar),
   font-size: 13px;
   line-height: 1.3;
   white-space: nowrap;
+}
+
+.line .block small {
+  letter-spacing: -0.3px; /* время часовой брони помещается целиком */
+}
+
+.line .block > * {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .line .block.new {
@@ -1192,6 +1202,7 @@ fieldset > :not(legend) {
 
 button.room {
   display: grid;
+  align-content: start;
   grid-template-columns: 1fr auto;
   gap: 2px 16px;
   padding: 14px 16px;
@@ -1259,7 +1270,23 @@ progress {
   width: 100%;
   height: 8px;
   margin-top: 6px;
-  accent-color: var(--ice);
+  border: 0;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--line);
+  appearance: none;
+}
+
+progress::-webkit-progress-bar {
+  background: var(--line);
+}
+
+progress::-webkit-progress-value {
+  background: var(--ice);
+}
+
+progress::-moz-progress-bar {
+  background: var(--ice);
 }
 
 @media (width <= 560px) {
@@ -1318,6 +1345,28 @@ progress {
 }
 
 /* На широком экране календарь занимает всю ширину, а уведомления уходят в угол и ничего не закрывают. */
+main > .muted {
+  text-wrap: balance;
+}
+
+@media (width >= 561px) {
+  .dates .chips {
+    grid-template-columns: repeat(7, 1fr);
+  }
+
+  .room-list,
+  .duo {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 14px;
+    align-items: stretch;
+  }
+
+  .duo {
+    row-gap: 0;
+  }
+}
+
 @media (width >= 1000px) {
   main:has(.tabs) {
     max-width: 1240px;
@@ -1326,6 +1375,23 @@ progress {
   .panel:not(.calendar) {
     max-width: 820px;
     margin: 0 auto;
+  }
+
+  .narrow {
+    max-width: 820px;
+    margin-inline: auto;
+  }
+
+  /* Создание бизнеса и вход видны сразу оба. */
+  main:has(.columns) {
+    max-width: 1040px;
+  }
+
+  .columns {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px;
+    align-items: start;
   }
 
   .toasts {

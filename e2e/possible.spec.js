@@ -316,3 +316,23 @@ test('[R4.2][N4][UF-628] клиент быстро меняет дату и дл
   await page.getByRole('button', { name: 'Подтвердить' }).click();
   await expect(page.getByRole('heading', { name: 'Зал забронирован' })).toBeVisible();
 });
+
+test('[U1][N1][UF-1123] на компьютере всё главное видно без прокрутки', async ({ page, app }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const c = await makeStudio(app.url);
+  await c.adminBook(12, person('Иван', 'Смирнов'));
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Продолжить' })).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole('button', { name: 'Получить код' })).toBeInViewport({ ratio: 1 });
+  await loginUi(page, c.owner.phone, '/admin');
+  await openDay(page, c.date);
+  await bookButton(page).click();
+  await expect(dialogOf(page).locator('.total')).toBeVisible();
+  await expect(dialogOf(page).getByRole('button', { name: 'Забронировать' })).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press('Escape');
+  await block(page, 'Иван Смирнов').click();
+  await dialogOf(page).getByRole('button', { name: 'Перенести' }).click();
+  await expect(dialogOf(page).getByText('Цена до переноса')).toBeVisible();
+  await expect(dialogOf(page).locator('.total')).toHaveCount(1); // прежняя и новая цена не путаются
+  await expect(dialogOf(page).getByRole('button', { name: 'Перенести' })).toBeInViewport({ ratio: 1 });
+});

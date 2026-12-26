@@ -88,7 +88,7 @@ export async function booking(visitor, slug) {
     const label = (date, options) => fmt(momentOf(date, NOON, page.timezone), page.timezone, options);
     return h(
       'section',
-      {},
+      { className: 'dates' },
       h('h2', {}, 'Дата'),
       chips(
         'Дата',
@@ -379,7 +379,7 @@ export async function my(me) {
       {},
       h('h2', {}, 'Предстоящие'),
       upcoming.length > 0
-        ? upcoming.map((b) => row(b, h('button', { className: 'plain', onclick: cancel(b) }, 'Отменить')))
+        ? upcoming.map((b) => row(b, h('button', { className: 'plain small', onclick: cancel(b) }, 'Отменить')))
         : h('p', { className: 'muted' }, 'Предстоящих броней нет.'),
     ),
     past.length > 0

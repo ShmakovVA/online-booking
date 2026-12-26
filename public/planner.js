@@ -5,6 +5,7 @@ import {
   fill,
   fmt,
   form,
+  formatPhone,
   h,
   hoursText,
   latest,
@@ -198,11 +199,19 @@ function openCreate(b, rooms, initial, refresh) {
     form(
       [
         ...slot.nodes,
-        ...nameFields(),
-        phoneField(),
-        promo,
-        field('Сколько недель подряд повторять', { type: 'number', name: 'repeat', min: 1, max: 52, value: 1 }),
-        field('Комментарий (необязательно)', { name: 'comment', maxLength: 500 }),
+        h('div', { className: 'duo' }, ...nameFields()),
+        h(
+          'div',
+          { className: 'duo' },
+          phoneField(),
+          field('Комментарий (необязательно)', { name: 'comment', maxLength: 500 }),
+        ),
+        h(
+          'div',
+          { className: 'duo' },
+          promo,
+          field('Сколько недель подряд повторять', { type: 'number', name: 'repeat', min: 1, max: 52, value: 1 }),
+        ),
         slot.price,
       ],
       'Забронировать',
@@ -259,6 +268,7 @@ function openBooking(b, rooms, item, refresh) {
       minutes: (item.endsAt - item.startsAt) / 60_000,
       except: item.id,
     });
+    details.replaceChildren(h('p', { className: 'muted' }, `Цена до переноса: ${money(item.price)}`));
     actions.replaceChildren(
       form([...slot.nodes, slot.price], 'Перенести', async () => {
         try {
@@ -293,14 +303,14 @@ function openBooking(b, rooms, item, refresh) {
     PAYMENT,
     item.paymentStatus,
   );
+  const details = h('div', {}, priceBox({ ...item.quote, total: item.price }, b.timezone), payment);
   const dialog = openDialog(
     `${item.firstName} ${item.lastName}`,
     h('p', {}, `${item.roomName}, ${when(item.startsAt, b.timezone)}–${time(item.endsAt, b.timezone)}`),
-    h('p', {}, h('a', { href: `tel:${item.phone}` }, item.phone)),
+    h('p', {}, h('a', { href: `tel:${item.phone}` }, formatPhone(item.phone))),
     item.comment && h('p', {}, item.comment),
     h('p', { className: 'muted' }, `Статус: ${STATUS[item.status]}. Создал: ${item.createdBy ?? SOURCE[item.source]}`),
-    priceBox({ ...item.quote, total: item.price }, b.timezone),
-    payment,
+    details,
     actions,
   );
 }
@@ -344,6 +354,7 @@ function grid(b, rooms, day, open) {
         className: 'free',
         tabIndex: -1, // с клавиатуры бронь создаёт кнопка «Забронировать»: сотни ячеек обходить незачем
         disabled: !canStart,
+        title: canStart ? '' : reason,
         ariaLabel: `${r.name}, ${time(c.at, b.timezone)}, ${canStart ? 'свободно' : reason}`,
         onclick: () => open.create({ roomId: r.id, date: day.date, minute: c.minute }),
       });
@@ -504,7 +515,8 @@ export function planner(b, rooms, initial, badge) {
     try {
       const next = await last(api(`/admin/day?business=${b.slug}&date=${wanted}`));
       if (!next) return;
-      if (isOwn || next.date !== day.date) remember(next);
+      const isNewDay = next.date !== day.date;
+      if (isOwn || isNewDay) remember(next);
       isOwn = false;
       // О бронях клиентов и коллег сообщаем, о своих администратор и так знает.
       for (const x of [...next.waiting, ...next.bookings]) {
@@ -513,6 +525,7 @@ export function planner(b, rooms, initial, badge) {
         toast(`Новая бронь: ${x.roomName}, ${x.firstName} ${x.lastName}, ${when(x.startsAt, b.timezone)}`);
       }
       show(next);
+      if (isNewDay) scrollToNow();
     } finally {
       pending--;
     }
@@ -532,6 +545,14 @@ export function planner(b, rooms, initial, badge) {
       showDate();
       toastError(error);
     }
+  };
+  /** Сегодня открывается на текущем часе, другие дни с начала. Прокрутку, которую сделал человек, не трогаем. */
+  let scrolled = 0;
+  const scrollToNow = () => {
+    if (Math.abs(holder.scrollLeft - scrolled) > 1) return;
+    const now = day.date === day.today && holder.querySelector('.free:enabled');
+    holder.scrollLeft = now ? now.offsetLeft - 160 : 0;
+    scrolled = holder.scrollLeft;
   };
   const showDate = () => {
     date.value = wanted;
@@ -556,8 +577,9 @@ export function planner(b, rooms, initial, badge) {
   const filter =
     places.length > 1 &&
     choice(
-      'Адрес',
+      '',
       {
+        ariaLabel: 'Адрес', // «Все адреса» понятно и без подписи
         onchange: (e) => {
           place = e.target.value;
           show(day);
@@ -593,10 +615,7 @@ export function planner(b, rooms, initial, badge) {
 
   remember(initial);
   show(initial);
-  // Сегодняшний день открывается на текущем часе, прошедшее остаётся слева.
-  requestAnimationFrame(() => {
-    holder.scrollLeft = holder.querySelector('.free:enabled')?.offsetLeft - 160 || 0;
-  });
+  requestAnimationFrame(scrollToNow);
   clearInterval(refreshTimer);
   refreshTimer = setInterval(() => {
     const isIdle = Date.now() - lastActive > IDLE_AFTER_MS;
