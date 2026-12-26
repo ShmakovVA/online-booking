@@ -280,8 +280,10 @@ export async function registerUi(page, p, businessName = 'Студия') {
 export async function loginUi(page, phone, path = '/my') {
   await page.goto(path);
   const form = box(page, 'Вход');
+  // Enter, а не щелчок: сразу после перехода Firefox под управлением Playwright изредка (2 раза на 480)
+  // не передаёт странице нажатие кнопки мыши, приходит только отпускание. Кнопку проверяют другие тесты.
   await form.getByLabel('Телефон').fill(phone);
-  await form.getByRole('button', { name: 'Получить код' }).click();
+  await form.getByLabel('Телефон').press('Enter');
   await confirmCode(page);
 }
 /** Страница клиента: дата, зал и начало. */
