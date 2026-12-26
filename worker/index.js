@@ -32,7 +32,7 @@ export class BookingService extends DurableObject {
       secureCookie: true,
       customWebhooks: true, // Worker не имеет доступа к внутренним сетям
       google: {
-        required: true, // тестовый код 0000 известен всем, поэтому в интернете нужен второй барьер
+        required: Boolean(environment.GOOGLE_CLIENT_ID) || environment.GOOGLE_REQUIRED === '1',
         clientId: environment.GOOGLE_CLIENT_ID,
         publicUrl: environment.PUBLIC_URL,
         authUrl: environment.GOOGLE_AUTH_URL,

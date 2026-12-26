@@ -128,7 +128,7 @@ export function createGoogle(db, config = { required: false, publicUrl: '' }) {
     },
 
     session: (token, now) =>
-      token
+      config.required && token // выключили Google: прежние входы через него ничего не значат
         ? db
             .prepare('SELECT sub, email, picture FROM google_sessions WHERE token_hash = ? AND expires_at > ?')
             .get(sha(token), now)

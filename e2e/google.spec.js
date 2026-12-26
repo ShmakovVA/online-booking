@@ -164,6 +164,28 @@ test('[G5][UF-213] без идентификатора клиента вход �
   }
 });
 
+test('[G1][R1.1][UF-216] Google выключили: вход снова по телефону, данные на месте, почта не показывается', async () => {
+  const dir = tempDir();
+  const dbPath = join(dir.path, 'x.db');
+  const google = await startFakeGoogle();
+  const before = await startServer({ dbPath, env: google.env });
+  const c = await securedStudio({ google, url: before.url });
+  await before.stop();
+  google.stop();
+  const after = await startServer({ dbPath });
+  try {
+    const client = apiClient(after.url);
+    expect((await client.post('/api/auth/login', { phone: c.owner.phone, code: '1111' })).status).toBe(401);
+    expect((await client.post('/api/auth/login', { phone: c.owner.phone, code: '0000' })).status).toBe(200);
+    expect((await client.get('/api/admin')).data.business.slug).toBe(c.slug);
+    expect((await client.get('/api/me')).data.google).toMatchObject({ required: false, email: null });
+    expect((await client.get('/auth/google')).status).toBe(503);
+  } finally {
+    await after.stop();
+    dir.remove();
+  }
+});
+
 test('[G6][UF-209] повторный вход: форма входа первая, номер подставлен', async ({ page, secured, browserName }) => {
   test.skip(browserName === 'webkit', 'WebKit не принимает Secure-cookie на http://localhost');
   const c = await securedStudio(secured);
