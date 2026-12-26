@@ -1,11 +1,11 @@
 import { join } from 'node:path';
 
-import { apiClient, DAY, expect, HOUR, makeCalendar, person, SCHEDULE, startServer, tempDir, test } from './helpers.js';
+import { apiClient, DAY, expect, HOUR, hours, makeStudio, person, startServer, tempDir, test } from './helpers.js';
 
 const count = (results, status) => results.filter((r) => r.status === status).length;
 const register = async (url, p = person()) => {
   const c = apiClient(url);
-  await c.post('/api/auth/register', { ...p, code: '0000' });
+  await c.post('/api/auth/register', { ...p, businessName: 'Студия', code: '0000' });
   return c;
 };
 
@@ -23,241 +23,438 @@ test('[R1.1] телефон: допустимые и недопустимые н
   }
 });
 
-test('[R1.1] регистрация отклоняет пустые, длинные и нестроковые имена', async ({ app }) => {
+test('[R1.1][R1.2] регистрация отклоняет пустые, длинные и нестроковые названия и имена', async ({ app }) => {
+  const good = { ...person(), businessName: 'Студия', code: '0000' };
   for (const bad of [undefined, '', ' '.repeat(3), 'x'.repeat(61), 5, null, {}]) {
-    for (const key of ['firstName', 'lastName']) {
-      expect(
-        (await apiClient(app.url).post('/api/auth/register', { ...person(), [key]: bad, code: '0000' })).status,
-      ).toBe(400);
+    for (const key of ['firstName', 'lastName', 'businessName']) {
+      expect((await apiClient(app.url).post('/api/auth/register', { ...good, [key]: bad })).status, key).toBe(400);
     }
   }
 });
 
-test('[R1.3] любой код кроме 0000 отклоняется', async ({ app }) => {
+test('[R1.1] любой код кроме 0000 отклоняется', async ({ app }) => {
   for (const code of [undefined, '', '000', '00000', '1234', 0, null]) {
     expect((await apiClient(app.url).post('/api/auth/register', { ...person(), code })).status).toBe(401);
   }
 });
 
-test('[R1.4] одновременная регистрация одного номера создаёт один календарь', async ({ app }) => {
-  const p = person();
-  const res = await Promise.all(
-    Array.from({ length: 10 }, () => apiClient(app.url).post('/api/auth/register', { ...p, code: '0000' })),
-  );
+test('[R1.6] одновременная регистрация одного номера создаёт один бизнес', async ({ app }) => {
+  const p = { ...person(), businessName: 'Студия', code: '0000' };
+  const res = await Promise.all(Array.from({ length: 10 }, () => apiClient(app.url).post('/api/auth/register', p)));
   expect(count(res, 200)).toBe(10);
-  expect(
-    app.db.prepare('SELECT COUNT(*) n FROM calendars c JOIN users u ON u.id = c.owner_id WHERE phone = ?').get(p.phone)
-      .n,
-  ).toBe(1);
+  const sql = 'SELECT COUNT(*) n FROM businesses b JOIN users u ON u.id = b.owner_id WHERE phone = ?';
+  expect(app.db.prepare(sql).get(p.phone).n).toBe(1);
 });
 
-test('[R2.1][R2.2][R2.3][R2.4] неверные настройки отклоняются и не портят прежние', async ({ app }) => {
-  const c = await makeCalendar(app.url);
+test('[R1.3][R1.4][R3.1][R3.2][R3.3] неверные настройки зала отклоняются и не портят прежние', async ({ app }) => {
+  const c = await makeStudio(app.url);
+  const rule = { days: [1], from: 600, to: 720, price: 500 };
   const bad = [
-    { days: [] },
-    { days: [0] },
-    { days: [8] },
-    { days: [1.5] },
-    { days: ['1'] },
-    { days: 'пн' },
-    { days: null },
-    { hours: [] },
-    { hours: [-1] },
-    { hours: [24] },
-    { hours: ['10'] },
-    { format: 'other' },
-    { format: undefined },
-    { timezone: 'Mars/Base' },
-    { timezone: '' },
-    { format: 'group', capacity: 1 },
-    { format: 'group', capacity: 0 },
-    { format: 'group', capacity: -3 },
-    { format: 'group', capacity: 2.5 },
-    { format: 'group', capacity: '5' },
-    { format: 'group', capacity: 1001 },
-    { format: 'group', capacity: null },
+    { name: '' },
+    { name: 5 },
+    { hours: {} },
+    { hours: null },
+    { hours: { 8: [600, 700] } },
+    { hours: { 1: [700, 600] } },
+    { hours: { 1: [600, 600] } },
+    { hours: { 1: [610, 720] } },
+    { hours: { 1: [600, 1470] } },
+    { hours: { 1: 600 } },
+    { price: -1 },
+    { price: 1.5 },
+    { price: '1000' },
+    { minMinutes: 45 },
+    { minMinutes: 0 },
+    { rules: 'x' },
+    { rules: [{ ...rule, days: [] }] },
+    { rules: [{ ...rule, days: [0] }] },
+    { rules: [{ ...rule, to: 600 }] },
+    { rules: [{ ...rule, price: null }] },
+    { rules: [rule, { ...rule, days: [1, 2], from: 690, to: 780 }] },
+    { rules: Array.from({ length: 21 }, () => rule) },
+    { discounts: [{ minutes: 30, percent: 10 }] },
+    { discounts: [{ minutes: 120, percent: 100 }] },
+    {
+      discounts: [
+        { minutes: 120, percent: 5 },
+        { minutes: 120, percent: 10 },
+      ],
+    },
   ];
-  for (const patch of bad) {
-    expect((await c.save(patch)).status, JSON.stringify(patch)).toBe(400);
-  }
-  expect((await c.admin.get('/api/admin')).data.calendar).toMatchObject({
-    days: SCHEDULE.days,
-    hours: SCHEDULE.hours,
-    format: 'individual',
-  });
+  for (const patch of bad) expect((await c.saveRoom(patch)).status, JSON.stringify(patch)).toBe(400);
+  expect((await c.state()).rooms[0]).toMatchObject({ name: 'Зал 1', price: 1000, hours: hours(10, 22), version: 0 });
+  expect((await c.saveRoom({ rules: [rule, { ...rule, from: 720, to: 780 }] })).status).toBe(200); // встык можно
 });
 
-test('[R2.3] индивидуальный формат всегда означает одно место', async ({ app }) => {
-  const c = await makeCalendar(app.url, { format: 'individual', capacity: 50 });
-  expect(await c.free()).toBe(1);
+test('[R1.3] тридцать залов одним запросом, предел 200 на бизнес', async ({ app }) => {
+  const c = await makeStudio(app.url);
+  const create = (n) =>
+    c.admin.post('/api/admin/rooms', { name: 'Зал', hours: hours(9, 23), minMinutes: 60, price: 1, count: n });
+  expect((await create(29)).data.roomIds).toHaveLength(29);
+  const { rooms } = await c.state();
+  expect(rooms).toHaveLength(30);
+  expect(rooms[29].name).toBe('Зал 29');
+  for (const n of [0, 51, 1.5, '2']) expect((await create(n)).status).toBe(400);
+  for (let i = 0; i < 3; i++) expect((await create(50)).status).toBe(200);
+  expect((await create(21)).status).toBe(409);
+  expect((await create(20)).status).toBe(200);
 });
 
-test('[R2.5] соседние записи идут через 60 минут', async ({ app }) => {
-  const c = await makeCalendar(app.url);
-  const last = (await c.slots()).slice(-3).map((s) => s.startsAt);
-  expect([last[1] - last[0], last[2] - last[1]]).toEqual([HOUR, HOUR]);
-});
-
-test('[R2.6] ссылки уникальны, до настройки не работают', async ({ app }) => {
+test('[R4.1] ссылки уникальны, неизвестная не работает', async ({ app }) => {
   const slugs = new Set();
-  for (let index = 0; index < 10; index++) slugs.add((await makeCalendar(app.url)).slug);
+  for (let i = 0; i < 10; i++) slugs.add((await makeStudio(app.url)).slug);
   expect(slugs.size).toBe(10);
-  const fresh = await register(app.url);
-  const { slug } = (await fresh.get('/api/admin')).data.calendar;
-  expect((await apiClient(app.url).get(`/api/calendars/${slug}`)).status).toBe(404);
-  expect((await apiClient(app.url).book(slug, Date.now() + DAY)).status).toBe(404);
+  expect((await apiClient(app.url).get('/api/businesses/net-takoy')).status).toBe(404);
 });
 
-test('[R3.1] только будущие слоты в пределах 14 дней, без телефона владельца', async ({ app }) => {
-  const c = await makeCalendar(app.url, { hours: Array.from({ length: 24 }, (_, index) => index) });
-  const { data } = await apiClient(app.url).get(`/api/calendars/${c.slug}`);
-  expect(data.slots.length).toBeGreaterThan(13 * 24 - 1);
-  for (const s of data.slots) {
-    expect(s.startsAt).toBeGreaterThan(Date.now() - 5000);
-    expect(s.startsAt).toBeLessThan(Date.now() + 14 * DAY);
-  }
-  expect(JSON.stringify(data)).not.toContain(c.owner.phone);
+test('[R4.2][R2.2] клиент видит залы, цены и занятость, но не чужие данные', async ({ app }) => {
+  const evening = { days: [1, 2, 3, 4, 5, 6, 7], from: 1080, to: 1320, price: 2000 };
+  const c = await makeStudio(app.url, { location: 'Тверская, 1', rules: [evening] });
+  const p = person('Секретное', 'Имя');
+  expect((await apiClient(app.url).book(c.slug, c.slot(12, { minutes: 90 }), p)).status).toBe(200);
+  const { data } = await apiClient(app.url).get(`/api/businesses/${c.slug}?date=${c.date}`);
+  expect(data.rooms).toHaveLength(1);
+  const { slots, location } = data.rooms[0];
+  expect(location).toBe('Тверская, 1');
+  expect(slots).toHaveLength(24); // 10:00–22:00 по полчаса
+  expect(slots.filter((s) => !s.free).map((s) => (s.at - c.at(0)) / HOUR)).toEqual([12, 12.5, 13]);
+  expect(new Set(slots.map((s) => s.price))).toEqual(new Set([1000, 2000]));
+  for (const secret of [p.firstName, p.phone, c.owner.phone]) expect(JSON.stringify(data)).not.toContain(secret);
 });
 
-test('[R3.2] нельзя записаться вне расписания', async ({ app }) => {
-  const c = await makeCalendar(app.url);
-  for (const at of [
-    c.startsAt + 1,
-    c.startsAt + 5 * HOUR,
-    c.startsAt - 30 * DAY,
-    c.startsAt + 7 * DAY,
-    String(c.startsAt),
-    null,
-    undefined,
-    {},
-  ]) {
-    expect((await apiClient(app.url).book(c.slug, at)).status, String(at)).toBe(409);
-  }
+test('[R2.3][R4.3] разная длительность, встык можно, вне расписания и сетки нельзя', async ({ app }) => {
+  const c = await makeStudio(app.url);
+  const book = (slot) => apiClient(app.url).book(c.slug, slot);
+  expect((await book(c.slot(10, { minutes: 60 }))).status).toBe(200);
+  expect((await book(c.slot(11, { minutes: 150 }))).status).toBe(200); // начинается ровно в конце прошлой
+  expect((await book(c.slot(13.5, { minutes: 510 }))).status).toBe(200); // до закрытия
+  const wrong = [
+    [c.slot(12, { minutes: 30 }), 400],
+    [c.slot(12, { minutes: 75 }), 400],
+    [c.slot(12, { minutes: '60' }), 400],
+    [c.slot(12, { minutes: 1470 }), 400],
+    [c.slot(12.25), 400],
+    [{ ...c.slot(12), startsAt: String(c.at(12)) }, 400],
+    [{ ...c.slot(12), startsAt: null }, 400],
+    [c.slot(9), 409],
+    [c.slot(21.5), 409],
+    [{ ...c.slot(12), startsAt: c.at(12, -30) }, 409],
+    [{ ...c.slot(12), startsAt: c.at(12, 60) }, 409],
+    [{ ...c.slot(12), roomId: 999_999 }, 404],
+    [{ ...c.slot(12), roomId: null }, 404],
+  ];
+  for (const [slot, status] of wrong) expect((await book(slot)).status, JSON.stringify(slot)).toBe(status);
 });
 
-test('[R3.5] 40 одновременных запросов на одно место: одна запись', async ({ app }) => {
-  const c = await makeCalendar(app.url);
-  const res = await Promise.all(Array.from({ length: 40 }, () => apiClient(app.url).book(c.slug, c.startsAt)));
+test('[R2.3] бронь через полночь в круглосуточном зале занимает оба дня', async ({ app }) => {
+  const c = await makeStudio(app.url, { hours: hours(0, 24) });
+  expect((await apiClient(app.url).book(c.slug, c.slot(23, { minutes: 180 }))).status).toBe(200);
+  expect((await apiClient(app.url).book(c.slug, c.slot(25))).status).toBe(409);
+  const next = (await c.admin.get(`/api/admin/day?date=${new Date(c.at(36)).toISOString().slice(0, 10)}`)).data;
+  expect(next.bookings).toHaveLength(1);
+  expect(await c.bookings()).toHaveLength(1);
+});
+
+test('[R2.6] 40 одновременных запросов на пересекающееся время: одна бронь', async ({ app }) => {
+  const c = await makeStudio(app.url);
+  const res = await Promise.all(
+    Array.from({ length: 40 }, (_, i) =>
+      apiClient(app.url).book(c.slug, c.slot(12 + (i % 3) / 2, { minutes: 120 + (i % 2) * 30 })),
+    ),
+  );
   expect([count(res, 200), count(res, 409)]).toEqual([1, 39]);
 });
 
-test('[R3.5] два процесса на одной базе: 60 запросов на 7 мест, ровно 7 записей', async () => {
+test('[R2.6][A3] два процесса на одной базе: пересечений нет', async () => {
   const dir = tempDir();
   const servers = [];
   try {
-    for (let index = 0; index < 2; index++) servers.push(await startServer({ dbPath: join(dir.path, 'x.db') }));
-    const c = await makeCalendar(servers[0].url, { format: 'group', capacity: 7 });
+    for (let i = 0; i < 2; i++) servers.push(await startServer({ dbPath: join(dir.path, 'x.db') }));
+    const c = await makeStudio(servers[0].url);
     const res = await Promise.all(
-      Array.from({ length: 60 }, (_, index) => apiClient(servers[index % 2].url).book(c.slug, c.startsAt)),
+      Array.from({ length: 60 }, (_, i) =>
+        apiClient(servers[i % 2].url).book(c.slug, c.slot(10 + (i % 23) / 2, { minutes: 60 + (i % 4) * 30 })),
+      ),
     );
-    expect([count(res, 200), count(res, 409)]).toEqual([7, 53]);
-    expect(await c.free()).toBe(0);
+    expect(count(res, 200) + count(res, 409)).toBe(60);
+    const list = await c.bookings();
+    expect(list).toHaveLength(count(res, 200));
+    for (const [i, b] of list.slice(1).entries()) expect(b.startsAt).toBeGreaterThanOrEqual(list[i].endsAt);
   } finally {
     await Promise.all(servers.map((s) => s.stop()));
     dir.remove();
   }
 });
 
-test('[R3.5] один клиент не занимает два места в одном слоте', async ({ app }) => {
-  const c = await makeCalendar(app.url, { format: 'group', capacity: 10 });
-  const p = person();
-  const res = await Promise.all(Array.from({ length: 10 }, () => apiClient(app.url).book(c.slug, c.startsAt, p)));
-  expect(count(res, 200)).toBe(1);
-  expect(await c.free()).toBe(9);
+test('[R2.5][R2.6] перенос: новая цена, свежая версия, чужое время не занять', async ({ app }) => {
+  const c = await makeStudio(app.url, { rules: [{ days: [1, 2, 3, 4, 5, 6, 7], from: 1080, to: 1320, price: 2000 }] });
+  const [first] = (await c.adminBook(12)).data.bookingIds;
+  await c.adminBook(15);
+  const move = (slot, version) => c.admin.post(`/api/admin/bookings/${first}/move`, { ...slot, version });
+  expect((await move(c.slot(14.5), 1)).status).toBe(409); // задевает соседа
+  expect((await move(c.slot(12.5), 1)).data).toEqual({ version: 2, price: 1000 }); // себе не мешает
+  expect((await move(c.slot(17), 1)).status).toBe(409); // версия устарела
+  expect((await move(c.slot(17, { minutes: 120 }), 2)).data).toEqual({ version: 3, price: 3000 });
+  expect((await move({ ...c.slot(18), expectedTotal: 1 }, 3)).data.error).toContain('Цена изменилась');
+  expect(await c.isFree(12)).toBe(true);
+  expect(await c.isFree(17)).toBe(false);
 });
 
-test('[R3.5][R4.3] поток записей и отмен никогда не превышает лимит', async ({ app }) => {
-  const c = await makeCalendar(app.url, { format: 'group', capacity: 3 });
-  const active = () =>
-    app.db
-      .prepare(
-        'SELECT COUNT(*) n FROM bookings b JOIN calendars k ON k.id = b.calendar_id WHERE slug = ? AND cancelled_at IS NULL',
-      )
-      .get(c.slug).n;
+test('[R2.5][R2.6] встречный перенос на занятое время отклоняется, на свободное проходит один', async ({ app }) => {
+  const c = await makeStudio(app.url);
+  const ids = [];
+  for (const hour of [12, 14]) ids.push((await c.adminBook(hour)).data.bookingIds[0]);
+  const res = await Promise.all(
+    [14, 12].map((hour, i) => c.admin.post(`/api/admin/bookings/${ids[i]}/move`, { ...c.slot(hour), version: 1 })),
+  );
+  expect(count(res, 409)).toBe(2);
+  // оба рвутся на одно свободное место: проходит один
+  const race = await Promise.all(
+    ids.map((id) => c.admin.post(`/api/admin/bookings/${id}/move`, { ...c.slot(18), version: 1 })),
+  );
+  expect([count(race, 200), count(race, 409)]).toEqual([1, 1]);
+});
+
+test('[R2.7][R2.6] поток броней и отмен никогда не даёт двух активных', async ({ app }) => {
+  const c = await makeStudio(app.url);
+  const sql = "SELECT COUNT(*) n FROM bookings WHERE room_id = ? AND status <> 'cancelled'";
   let peak = 0;
   await Promise.all(
-    Array.from({ length: 12 }, async () => {
+    Array.from({ length: 10 }, async () => {
       const client = apiClient(app.url);
       const p = person();
-      for (let index = 0; index < 5; index++) {
-        const r = await client.book(c.slug, c.startsAt, p);
-        peak = Math.max(peak, active());
-        if (r.status === 200) {
-          expect((await client.post(`/api/my/bookings/${r.data.bookingId}/cancel`)).status).toBe(200);
-        }
+      for (let i = 0; i < 5; i++) {
+        const r = await client.book(c.slug, c.slot(12), p);
+        peak = Math.max(peak, app.db.prepare(sql).get(c.roomId).n);
+        if (r.status !== 200) continue;
+        expect((await client.post(`/api/my/bookings/${r.data.bookingId}/cancel`)).status).toBe(200);
       }
     }),
   );
-  expect(peak).toBeGreaterThan(0);
-  expect(peak).toBeLessThanOrEqual(3);
-  expect(await c.free()).toBe(3);
+  expect(peak).toBe(1);
+  expect(await c.isFree()).toBe(true);
 });
 
-test('[R2.4] снижение максимума сохраняет записи и закрывает слот', async ({ app }) => {
-  const c = await makeCalendar(app.url, { format: 'group', capacity: 4 });
-  for (let index = 0; index < 3; index++) await apiClient(app.url).book(c.slug, c.startsAt);
-  await c.save({ format: 'group', capacity: 2 });
-  expect(await c.free()).toBe(0);
-  expect((await apiClient(app.url).book(c.slug, c.startsAt)).status).toBe(409);
-  expect((await c.admin.get('/api/admin')).data.bookings).toHaveLength(3);
+test('[R3.5] новый тариф не меняет старую бронь, а бронь по старой цене не проходит', async ({ app }) => {
+  const c = await makeStudio(app.url);
+  const { total } = (await apiClient(app.url).book(c.slug, { ...c.slot(12), expectedTotal: 1000 })).data;
+  expect(total).toBe(1000);
+  await c.saveRoom({ price: 3000 });
+  const stale = await apiClient(app.url).book(c.slug, { ...c.slot(14), expectedTotal: 1000 });
+  expect([stale.status, stale.data.error]).toEqual([
+    409,
+    'Цена изменилась, теперь 3000 ₽. Проверьте и подтвердите ещё раз',
+  ]);
+  expect(await c.isFree(14)).toBe(true);
+  expect((await c.bookings())[0]).toMatchObject({ price: 1000, status: 'new' });
 });
 
-test('[R2.1] исключение дня не удаляет существующую запись', async ({ app }) => {
-  const c = await makeCalendar(app.url);
-  const client = apiClient(app.url);
-  await client.book(c.slug, c.startsAt);
-  await c.save({ hours: [10] });
-  expect(await c.free()).toBeUndefined();
-  expect((await client.get('/api/my/bookings')).data.bookings).toHaveLength(1);
+test('[R3.4] цена на странице, в кабинете администратора и в броне одна и та же', async ({ app }) => {
+  const c = await makeStudio(app.url, {
+    rules: [{ days: [1, 2, 3, 4, 5, 6, 7], from: 1080, to: 1320, price: 1700 }],
+    discounts: [{ minutes: 180, percent: 15 }],
+  });
+  const slot = c.slot(16.5, { minutes: 210 });
+  const query = new URLSearchParams({ room: String(slot.roomId), startsAt: String(slot.startsAt), minutes: '210' });
+  const seen = (await apiClient(app.url).get(`/api/businesses/${c.slug}/quote?${query}`)).data;
+  const own = (await c.admin.get(`/api/admin/quote?${query}`)).data;
+  expect(seen).toEqual(own);
+  expect(seen).toMatchObject({ subtotal: 1500 + 3400, discountPercent: 15, total: 4165 });
+  expect((await apiClient(app.url).book(c.slug, slot)).data.total).toBe(4165);
 });
 
-test('[R4.2] повторная отмена безопасна, прошедшую отменить нельзя', async ({ app }) => {
-  const c = await makeCalendar(app.url);
+test('[R1.4] закрытый день и закрытый зал: прежние брони целы, новые не принимаются', async ({ app }) => {
+  const c = await makeStudio(app.url);
+  await apiClient(app.url).book(c.slug, c.slot(12));
+  await c.saveRoom({ hours: hours(18, 20) });
+  expect((await apiClient(app.url).book(c.slug, c.slot(14))).status).toBe(409);
+  await c.saveRoom({ active: false });
+  expect((await apiClient(app.url).book(c.slug, c.slot(18))).status).toBe(409);
+  expect((await apiClient(app.url).get(`/api/businesses/${c.slug}`)).data.rooms).toEqual([]);
+  expect(await c.bookings()).toHaveLength(1);
+});
+
+test('[R4.5] повторная отмена безопасна, начавшуюся бронь отменить нельзя', async ({ app }) => {
+  const c = await makeStudio(app.url);
   const client = apiClient(app.url);
   const p = person();
-  const { bookingId } = (await client.book(c.slug, c.startsAt, p)).data;
+  const { bookingId } = (await client.book(c.slug, c.slot(12), p)).data;
   const cancel = (id) => client.post(`/api/my/bookings/${id}/cancel`);
   expect((await cancel(bookingId)).status).toBe(200);
-  expect((await client.book(c.slug, c.startsAt, p)).status).toBe(200);
+  expect((await client.book(c.slug, c.slot(12), p)).status).toBe(200);
   expect((await cancel(bookingId)).status).toBe(200);
-  expect(await c.free()).toBe(0); // повторная отмена старой записи не трогает новую
-  const other = await client.book(c.slug, c.startsAt - HOUR, p);
-  app.db.prepare('UPDATE bookings SET starts_at = ? WHERE id = ?').run(Date.now() - HOUR, other.data.bookingId);
-  expect((await cancel(other.data.bookingId)).status).toBe(409);
+  expect(await c.isFree()).toBe(false); // повторная отмена старой брони не трогает новую
+  const other = (await client.book(c.slug, c.slot(15), p)).data.bookingId;
+  const past = Date.now() - HOUR;
+  app.db.prepare('UPDATE bookings SET starts_at = ?, ends_at = ? WHERE id = ?').run(past, past + 2 * HOUR, other);
+  expect((await cancel(other)).status).toBe(409);
 });
 
-test('[N3] чужие данные недоступны', async ({ app }) => {
-  const c = await makeCalendar(app.url);
-  const { bookingId } = (await apiClient(app.url).book(c.slug, c.startsAt)).data;
+test('[R4.3] один клиент не займёт всё расписание: не больше 20 предстоящих броней', async ({ app }) => {
+  const c = await makeStudio(app.url, { hours: hours(0, 24) });
+  const client = apiClient(app.url);
+  const p = person();
+  const statuses = [];
+  for (let i = 0; i < 21; i++) statuses.push((await client.book(c.slug, c.slot(i), p)).status);
+  expect(statuses.filter((s) => s === 200)).toHaveLength(20);
+  expect(statuses.at(-1)).toBe(409);
+});
+
+test('[R6.1] промокод: скидка, предел использований, чужой и неизвестный', async ({ app }) => {
+  const c = await makeStudio(app.url);
+  const add = (body) => c.admin.post('/api/admin/promos', body);
+  expect((await add({ code: ' лето ', percent: 20, maxUses: 1 })).status).toBe(200);
+  expect((await add({ code: 'ЛЕТО', percent: 5 })).status).toBe(409);
+  for (const bad of [
+    { code: '' },
+    { code: 'a b' },
+    { percent: 0 },
+    { percent: 101 },
+    { maxUses: 0 },
+    { percent: '5' },
+  ]) {
+    expect((await add({ code: 'X', percent: 5, ...bad })).status, JSON.stringify(bad)).toBe(400);
+  }
+  const book = (hour, promo) => apiClient(app.url).book(c.slug, { ...c.slot(hour), promo });
+  expect((await book(12, 'нет')).status).toBe(409);
+  // два клиента одновременно за последним использованием
+  const race = await Promise.all([book(12, 'лето'), book(14, 'Лето')]);
+  expect([count(race, 200), count(race, 409)]).toEqual([1, 1]);
+  expect(race.find((r) => r.status === 200).data.total).toBe(800);
+  const [b] = await c.bookings();
+  expect((await c.admin.post(`/api/admin/bookings/${b.id}/cancel`)).status).toBe(200);
+  expect((await book(16, 'ЛЕТО')).status).toBe(200); // отмена вернула использование
+  const other = await makeStudio(app.url);
+  expect((await apiClient(app.url).book(other.slug, { ...other.slot(12), promo: 'ЛЕТО' })).status).toBe(409);
+});
+
+test('[R6.2] серия создаётся целиком или не создаётся совсем', async ({ app }) => {
+  const c = await makeStudio(app.url);
+  const occupied = await c.adminBook(12, { startsAt: c.at(12, 14) });
+  expect(occupied.status).toBe(200);
+  const failed = await c.adminBook(12, { repeat: 4 });
+  expect(failed.status).toBe(409);
+  expect(failed.data.error).toMatch(/^Серия не создана\. \d+ \p{L}+: это время уже занято/u);
+  expect(await c.isFree(12)).toBe(true);
+  const { bookingIds, total } = (await c.adminBook(15, { repeat: 4 })).data;
+  expect([bookingIds.length, total]).toEqual([4, 4000]);
+  for (const repeat of [0, 53, 1.5, 'x']) expect((await c.adminBook(18, { repeat })).status).toBe(400);
+  // отмена с третьей недели оставляет первые две
+  expect((await c.admin.post(`/api/admin/bookings/${bookingIds[2]}/cancel`, { series: true })).status).toBe(200);
+  const sql = `SELECT status FROM bookings WHERE id IN (${bookingIds.join(',')}) ORDER BY id`;
+  expect(
+    app.db
+      .prepare(sql)
+      .all()
+      .map((r) => r.status),
+  ).toEqual(['confirmed', 'confirmed', 'cancelled', 'cancelled']);
+});
+
+test('[R6.3] статусы и оплата: допустимые переходы и версия', async ({ app }) => {
+  const c = await makeStudio(app.url);
+  const { bookingId } = (await apiClient(app.url).book(c.slug, c.slot(12))).data;
+  const change = (body) => c.admin.post(`/api/admin/bookings/${bookingId}/status`, body);
+  expect((await change({ status: 'confirmed', version: 1 })).data.version).toBe(2);
+  expect((await change({ paymentStatus: 'paid', version: 1 })).status).toBe(409); // коллега уже изменил
+  expect((await change({ paymentStatus: 'paid', version: 2 })).data.version).toBe(3);
+  expect((await change({ paymentStatus: 'paid' })).data.version).toBe(3); // то же значение ничего не меняет
+  expect((await change({ status: 'completed' })).status).toBe(409); // ещё не началась
+  for (const bad of [{}, { status: 'x' }, { status: 'cancelled' }, { status: 'toString' }, { paymentStatus: 'x' }]) {
+    expect((await change(bad)).status, JSON.stringify(bad)).toBe(400);
+  }
+  expect((await change({ status: 'new' })).status).toBe(409);
+  const past = Date.now() - 2 * HOUR;
+  app.db.prepare('UPDATE bookings SET starts_at = ?, ends_at = ? WHERE id = ?').run(past, past + HOUR, bookingId);
+  expect((await change({ status: 'no_show' })).status).toBe(200);
+  expect((await change({ status: 'completed' })).status).toBe(200);
+});
+
+test('[R6.4] отчёт совпадает с ручным расчётом', async ({ app }) => {
+  const c = await makeStudio(app.url);
+  const paid = (await c.adminBook(12, { minutes: 120 })).data.bookingIds[0];
+  await c.adminBook(15, { minutes: 90 });
+  const cancelled = (await c.adminBook(18)).data.bookingIds[0];
+  await c.admin.post(`/api/admin/bookings/${paid}/status`, { paymentStatus: 'paid' });
+  await c.admin.post(`/api/admin/bookings/${cancelled}/cancel`);
+  const report = (from, to) => c.admin.get(`/api/admin/report?from=${from}&to=${to}`);
+  const { rooms, total } = (await report(c.date, c.date)).data;
+  // открыто 12 часов, занято 3,5: загрузка 29%
+  expect(rooms[0]).toMatchObject({ bookings: 2, minutes: 210, openMinutes: 720, load: 29, revenue: 3500, paid: 2000 });
+  expect(total).toEqual({ bookings: 2, minutes: 210, revenue: 3500, paid: 2000, load: 29 });
+  for (const [from, to] of [
+    ['x', c.date],
+    [c.date, '2020-01-01'],
+    ['2020-01-01', '2027-01-01'],
+  ]) {
+    expect((await report(from, to)).status).toBe(400);
+  }
+});
+
+test('[A2][N3] данные другой компании недоступны ни одним запросом', async ({ app }) => {
+  const c = await makeStudio(app.url);
+  const { bookingId } = (await apiClient(app.url).book(c.slug, c.slot(12))).data;
+  const evil = await makeStudio(app.url, {}, 'Чужая');
+  const q = `?business=${c.slug}`;
+  const slot = { ...person(), ...c.slot(15), version: 1 };
+  const room = (await c.state()).rooms[0];
+  /** Маршруты администратора: с чужим бизнесом в адресе 403, с чужим номером в своём бизнесе 404. */
+  const calls = [
+    ['GET', '/api/admin'],
+    ['GET', '/api/admin/day'],
+    ['GET', '/api/admin/report'],
+    ['GET', '/api/admin/integration'],
+    ['GET', '/api/admin/quote'],
+    ['PUT', '/api/admin/business'],
+    ['PUT', '/api/admin/integration'],
+    ['POST', '/api/admin/integration/key'],
+    ['POST', '/api/admin/integration/simulate'],
+    ['POST', '/api/admin/admins'],
+    ['POST', '/api/admin/rooms'],
+    ['PUT', `/api/admin/rooms/${c.roomId}`, room],
+    ['POST', '/api/admin/promos', { code: 'X', percent: 5 }],
+    ['POST', '/api/admin/promos/remove'],
+    ['POST', '/api/admin/bookings', slot],
+    ['POST', `/api/admin/bookings/${bookingId}/move`, slot],
+    ['POST', `/api/admin/bookings/${bookingId}/status`, { status: 'confirmed' }],
+    ['POST', `/api/admin/bookings/${bookingId}/cancel`],
+  ];
+  const outsider = apiClient(app.url);
+  const send = (session, [method, path, body = {}], query) =>
+    session.send(method, path + query, method === 'GET' ? undefined : body);
+  for (const call of calls) {
+    expect((await send(evil.admin, call, q)).status, call[1]).toBe(403);
+    expect((await send(outsider, call, q)).status, call[1]).toBe(401);
+  }
+  for (const call of calls.filter(([, path, body]) => /\d/.test(path) || body?.roomId)) {
+    expect((await send(evil.admin, call, '')).status, call[1]).toBe(404);
+  }
+  expect(await evil.bookings()).toHaveLength(0);
+  expect((await c.bookings())[0]).toMatchObject({ id: bookingId, status: 'new', version: 1 });
+});
+
+test('[N3] чужие брони клиенту недоступны', async ({ app }) => {
+  const c = await makeStudio(app.url);
+  const { bookingId } = (await apiClient(app.url).book(c.slug, c.slot(12))).data;
   const stranger = await register(app.url);
-  const anon = apiClient(app.url);
   expect((await stranger.post(`/api/my/bookings/${bookingId}/cancel`)).status).toBe(404);
   expect((await stranger.get('/api/my/bookings')).data.bookings).toEqual([]);
-  expect((await stranger.get('/api/admin')).data.bookings).toEqual([]);
-  for (const [m, path] of [
-    ['GET', '/api/admin'],
-    ['PUT', '/api/admin/schedule'],
-    ['GET', '/api/my/bookings'],
-    ['POST', `/api/my/bookings/${bookingId}/cancel`],
-  ]) {
-    expect((await anon.send(m, path, m === 'GET' ? undefined : {})).status, path).toBe(401);
-  }
+  expect((await apiClient(app.url).get('/api/my/bookings')).status).toBe(401);
   const clientOnly = apiClient(app.url);
-  await clientOnly.book(c.slug, c.startsAt - HOUR);
+  await clientOnly.book(c.slug, c.slot(14));
   expect((await clientOnly.get('/api/admin')).status).toBe(403);
 });
 
-test('[N3] запись на чужой номер требует кода даже при активной сессии', async ({ app }) => {
-  const c = await makeCalendar(app.url);
+test('[N3][R4.4] бронь на чужой номер требует кода даже при активной сессии', async ({ app }) => {
+  const c = await makeStudio(app.url);
   const attacker = await register(app.url);
-  const res = await attacker.post(`/api/calendars/${c.slug}/bookings`, { ...person(), startsAt: c.startsAt });
+  const res = await attacker.post(`/api/businesses/${c.slug}/bookings`, { ...person(), ...c.slot(12) });
   expect(res.status).toBe(401);
 });
 
 test('[N3] сессия: флаги cookie, выход, истечение, подделка', async ({ app }) => {
   const p = person();
   const c = apiClient(app.url);
-  const res = await c.post('/api/auth/register', { ...p, code: '0000' });
+  const res = await c.post('/api/auth/register', { ...p, businessName: 'Студия', code: '0000' });
   expect(res.headers.get('set-cookie')).toMatch(/HttpOnly; SameSite=Lax/);
   const token = c.cookie;
   expect(app.db.prepare('SELECT COUNT(*) n FROM sessions WHERE token_hash = ?').get(token.slice(4)).n).toBe(0); // в базе только хеш
@@ -293,9 +490,10 @@ test('[N3] защита от CSRF, неверных и слишком больш
 
 test('[N3] SQL-инъекция сохраняется как обычный текст', async ({ app }) => {
   const evil = "'); DROP TABLE bookings;--";
-  const c = await makeCalendar(app.url);
-  expect((await apiClient(app.url).book(c.slug, c.startsAt, person(evil, evil))).status).toBe(200);
-  expect((await c.admin.get('/api/admin')).data.bookings[0].firstName).toBe(evil);
+  const c = await makeStudio(app.url);
+  const slot = { ...c.slot(12), comment: evil };
+  expect((await apiClient(app.url).book(c.slug, slot, person(evil, evil))).status).toBe(200);
+  expect((await c.bookings())[0]).toMatchObject({ firstName: evil, comment: evil });
 });
 
 test('[N4] данные и сессия переживают перезапуск', async () => {
@@ -303,9 +501,9 @@ test('[N4] данные и сессия переживают перезапус�
   const databasePath = join(dir.path, 'x.db');
   let server = await startServer({ dbPath: databasePath });
   try {
-    const c = await makeCalendar(server.url);
+    const c = await makeStudio(server.url);
     const client = apiClient(server.url);
-    await client.book(c.slug, c.startsAt);
+    await client.book(c.slug, c.slot(12));
     await server.stop('SIGKILL');
     server = await startServer({ dbPath: databasePath });
     const again = apiClient(server.url);
@@ -320,4 +518,13 @@ test('[N4] данные и сессия переживают перезапус�
 test('[N4] HEAD отвечает как GET, но без тела', async ({ app }) => {
   const res = await fetch(app.url, { method: 'HEAD' });
   expect([res.status, await res.text()]).toEqual([200, '']);
+});
+
+test('[R4.2] даты вне срока бронирования заменяются сегодняшней', async ({ app }) => {
+  const c = await makeStudio(app.url);
+  for (const date of ['2020-01-01', '2099-01-01', 'x', '']) {
+    const { data } = await apiClient(app.url).get(`/api/businesses/${c.slug}?date=${date}`);
+    expect(data.date).toBe(data.today);
+    expect(Date.parse(data.lastDate) - Date.parse(data.today)).toBe(59 * DAY);
+  }
 });

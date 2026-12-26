@@ -74,12 +74,24 @@ test('[Q3] ссылки в документах ведут на существу
   }
 });
 
-test('[R6.1][R7.1][R7.3][R7.4] нет зависимостей для работы, README описывает запуск, ИИ и время', () => {
+test('[Q5][R7.1][R7.3][R7.4] нет зависимостей для работы, README описывает запуск, ИИ и время', () => {
   const pkg = JSON.parse(read('package.json'));
   assert.equal(pkg.dependencies, undefined);
   const readme = read('README.md');
-  for (const text of ['npm start', '0000', 'Claude', 'затраченное время']) assert.ok(readme.includes(text), text);
+  for (const text of ['docker compose up', 'npm start', '0000', 'Claude', 'затраченное время']) {
+    assert.ok(readme.includes(text), text);
+  }
   for (const [, script] of readme.matchAll(/`npm run ([\w:]+)`/g)) assert.ok(pkg.scripts[script], script);
+});
+
+test('[R7.5] документы отвечают на каждый вопрос раздела «Обоснование технических решений»', () => {
+  const sections = {
+    'docs/ARCHITECTURE.md': ['Стек', 'Модули', 'Решения и цена', 'Ограничения', 'Рост'],
+    'docs/ROADMAP.md': ['Развитие продукта', 'Переход с Bukza', 'Сроки и ресурсы'],
+  };
+  for (const [file, titles] of Object.entries(sections)) {
+    for (const title of titles) assert.ok(read(file).includes(`\n## ${title}\n`), `${file}: ${title}`);
+  }
 });
 
 test('[N3] в репозитории только вымышленные номера и почта', () => {

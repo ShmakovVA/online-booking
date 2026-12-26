@@ -145,10 +145,6 @@ body {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .tabs::before {
-    transition: transform 0.25s ease-out;
-  }
-
   .toast {
     animation: arrive 0.25s ease-out;
   }
@@ -251,24 +247,12 @@ main {
   top: calc(8px + env(safe-area-inset-top));
   z-index: 1;
   display: grid;
-  grid-template-columns: repeat(var(--count), 1fr);
+  grid-auto-flow: column;
   margin: -12px 0 24px;
   padding: 4px;
   border: 1px solid var(--line);
   border-radius: 14px;
   background: var(--panel);
-}
-
-.tabs::before {
-  position: absolute;
-  top: 4px;
-  bottom: 4px;
-  left: 4px;
-  width: calc((100% - 8px) / var(--count));
-  border-radius: 10px;
-  background: var(--ice);
-  transform: translateX(calc(100% * var(--current)));
-  content: '';
 }
 
 .tabs a {
@@ -287,6 +271,7 @@ main {
 
 .tabs a[aria-current] {
   color: #06131d;
+  background: var(--ice);
 }
 
 .badge {
@@ -428,17 +413,13 @@ button:disabled {
   font-size: 12px;
 }
 
-.chips[aria-label='Рабочие дни'] {
+.rule .chips {
   grid-template-columns: repeat(7, 1fr);
   gap: 6px;
 }
 
-.chips[aria-label='Рабочие дни'] button {
+.rule .chips button {
   padding: 6px 0;
-}
-
-.chips[aria-label='Формат'] {
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
 }
 
 .chips button:hover:enabled {
@@ -696,27 +677,466 @@ button.avatar:hover {
   }
 }
 
-/* На широком экране список и форма стоят рядом, а уведомления уходят в угол и ничего не закрывают. */
+/* ---- Календарь залов ---- */
+.day-title {
+  margin-bottom: 10px;
+}
+
+.day-title::first-letter {
+  text-transform: uppercase;
+}
+
+.planner-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: end;
+  margin-bottom: 16px;
+}
+
+.planner-bar label {
+  flex: 1 1 150px;
+  max-width: 260px;
+  margin: 0;
+}
+
+.planner-bar .tool {
+  min-height: 48px;
+}
+
+.planner-bar .main-tool {
+  margin-left: auto;
+}
+
+.planner {
+  position: relative;
+  overflow-x: auto;
+  margin: 0 -24px -24px;
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 15px 15px;
+  overscroll-behavior-x: contain;
+}
+
+.planner > p {
+  padding: 0 24px;
+}
+
+.grid {
+  --label: 132px;
+
+  min-width: calc(var(--label) + var(--cells) * 34px);
+}
+
+.line {
+  display: grid;
+  grid-template-rows: 56px;
+  grid-template-columns: var(--label) repeat(var(--cells), minmax(0, 1fr));
+  border-bottom: 1px solid var(--line);
+}
+
+.line:last-child {
+  border-bottom: 0;
+}
+
+.line > * {
+  grid-row: 1;
+}
+
+.line.head {
+  grid-template-rows: 34px;
+  color: var(--dust);
+  font-size: 13px;
+}
+
+.line.head > span {
+  align-self: center;
+  border-left: 1px solid var(--line);
+  padding-left: 4px;
+}
+
+.room-label {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  grid-column: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+  padding: 0 10px 0 16px;
+  border-right: 1px solid var(--edge);
+  background: var(--hull);
+  font-size: 14px;
+  line-height: 1.25;
+}
+
+.room-label small {
+  overflow: hidden;
+  color: var(--dust);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.line .free,
+.line .closed {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-left: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+}
+
+.line .closed,
+.line .free:disabled {
+  background: #0b1220;
+  opacity: 1;
+}
+
+.line .free:hover:enabled {
+  background: #1d3a52;
+}
+
+.line .block {
+  z-index: 1;
+  flex-direction: column;
+  align-items: start;
+  overflow: hidden;
+  min-width: 0;
+  min-height: 0;
+  margin: 4px 2px;
+  padding: 2px 8px;
+  border: 1px solid var(--ice);
+  border-radius: 8px;
+  color: #06131d;
+  background: var(--ice);
+  font-size: 13px;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.line .block.new {
+  border-color: var(--sun);
+  background: var(--sun);
+}
+
+.line .block.completed {
+  color: var(--star);
+  background: #24405a;
+}
+
+.line .block.no-show {
+  border-color: var(--alarm);
+  color: var(--star);
+  background: #48262a;
+}
+
+/* ---- Окна ---- */
+dialog {
+  width: min(560px, 100vw - 24px);
+  max-height: calc(100dvh - 24px);
+  padding: 0 20px 20px;
+  border: 1px solid var(--edge);
+  border-radius: 16px;
+  color: var(--star);
+  background: var(--hull);
+}
+
+dialog::backdrop {
+  background: #03060ccc;
+}
+
+.dialog-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 -20px 12px;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--line);
+  background: var(--hull);
+}
+
+.dialog-head h2 {
+  margin: 0;
+}
+
+.actions.compact > * {
+  flex: 1 1 140px;
+}
+
+.actions.compact > form {
+  flex-basis: 100%;
+}
+
+/* ---- Формы ---- */
+.pair,
+.triple {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 14px;
+  align-items: end;
+}
+
+.triple {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+fieldset {
+  min-width: 0;
+  margin: 0 0 20px;
+  padding: 16px 0 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+
+legend {
+  float: left;
+  width: 100%;
+  margin-bottom: 8px;
+  padding: 0;
+  font-weight: 600;
+}
+
+fieldset > :not(legend) {
+  clear: both;
+}
+
+.rule {
+  padding: 4px 0 8px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 12px;
+}
+
+.check {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  min-height: 44px;
+  color: var(--star);
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.check input {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  min-height: 0;
+  margin: 0;
+  accent-color: var(--ice);
+}
+
+/* Подписи часов видны программам экранного доступа, а глазам хватает дня в начале строки. */
+.hours-row {
+  display: grid;
+  grid-template-columns: 64px 1fr 1fr;
+  gap: 8px;
+  align-items: center;
+}
+
+.hours-row label {
+  margin: 0 0 8px;
+  font-size: 0;
+}
+
+.hours-row .check {
+  font-size: 16px;
+}
+
+.hours-row select {
+  margin: 0;
+}
+
+.section-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.section-head h2 {
+  margin: 0;
+}
+
+.second {
+  margin-top: 28px;
+}
+
+.code {
+  font-family: ui-monospace, monospace;
+}
+
+/* ---- Цена ---- */
+.price {
+  margin: 4px 0 18px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: var(--panel);
+  font-variant-numeric: tabular-nums;
+}
+
+.price-line {
+  display: flex;
+  gap: 16px;
+  justify-content: space-between;
+  padding: 3px 0;
+  color: var(--dust);
+  font-size: 15px;
+}
+
+.price-line.total {
+  color: var(--star);
+  font-size: 20px;
+  font-weight: 650;
+}
+
+/* ---- Выбор зала ---- */
+.room-list {
+  display: grid;
+  gap: 10px;
+}
+
+button.room {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 16px;
+  padding: 14px 16px;
+  border-color: var(--edge);
+  color: var(--star);
+  background: var(--panel);
+  font-weight: 400;
+  text-align: left;
+}
+
+button.room:hover:enabled {
+  border-color: var(--ice);
+}
+
+button.room[aria-pressed='true'] {
+  border-color: var(--ice);
+  background: #16304a;
+  box-shadow: inset 0 0 0 1px var(--ice);
+}
+
+.room-name {
+  font-weight: 650;
+}
+
+.wide {
+  grid-column: 1 / -1;
+}
+
+.notice {
+  margin: 0 0 12px;
+}
+
+/* ---- Отчёт ---- */
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 10px;
+  margin: 16px 0;
+}
+
+.tile {
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: var(--panel);
+}
+
+.tile strong {
+  font-size: 22px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.report-row > :first-child {
+  flex: 1 1 220px;
+}
+
+.load {
+  flex: 0 1 180px;
+  margin: 0;
+}
+
+progress {
+  display: block;
+  width: 100%;
+  height: 8px;
+  margin-top: 6px;
+  accent-color: var(--ice);
+}
+
+@media (width <= 560px) {
+  .tabs a {
+    gap: 3px;
+    font-size: 13px;
+  }
+
+  .tabs .badge {
+    position: absolute;
+    top: -6px;
+    right: 0;
+    font-size: 12px;
+    line-height: 20px;
+  }
+
+  .planner {
+    margin: 0 -16px -20px;
+  }
+
+  .grid {
+    --label: 92px;
+  }
+
+  .room-label {
+    padding: 0 6px 0 12px;
+    font-size: 13px;
+  }
+
+  .planner-bar label {
+    flex-basis: 130px;
+  }
+
+  .planner-bar label:not(:first-of-type) {
+    order: 1;
+    flex-basis: 100%;
+    max-width: none;
+  }
+
+  .planner-bar .main-tool {
+    flex: 1 1 auto;
+  }
+
+  .triple {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0 8px;
+  }
+
+  .triple select,
+  .triple input {
+    padding-inline: 8px;
+  }
+
+  .chips button {
+    padding-inline: 2px;
+  }
+}
+
+/* На широком экране календарь занимает всю ширину, а уведомления уходят в угол и ничего не закрывают. */
 @media (width >= 1000px) {
   main:has(.tabs) {
-    max-width: 1080px;
+    max-width: 1240px;
   }
 
-  .panel.bookings:not([hidden]) {
-    display: grid;
-    grid-template-columns: 1fr 380px;
-    grid-template-rows: auto 1fr;
-    gap: 20px;
-    align-items: start;
-  }
-
-  .panel.bookings > section {
-    margin: 0;
-  }
-
-  .panel.bookings > :last-child {
-    grid-row: 1 / span 2;
-    grid-column: 2;
+  .panel:not(.calendar) {
+    max-width: 820px;
+    margin: 0 auto;
   }
 
   .toasts {

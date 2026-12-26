@@ -27,8 +27,8 @@ function profile(me) {
     h(
       'div',
       { className: 'links' },
-      h('a', { href: '/my' }, 'Мои записи'),
-      me.user && !me.isAdmin && h('a', { href: '/admin' }, 'Создать календарь'),
+      h('a', { href: '/my' }, 'Мои брони'),
+      me.user && !me.isAdmin && h('a', { href: '/admin' }, 'Создать бизнес'),
     ),
     h(
       'div',
@@ -54,8 +54,8 @@ export function drawNav(me) {
       'a',
       { className: 'brand', href: me.isAdmin ? '/admin' : '/' },
       h('span', { className: 'orbit' }),
-      h('span', {}, 'Онлайн-запись'),
+      h('span', {}, 'Аренда залов'),
     ),
-    ...(signedIn ? profile(me) : [h('a', { href: '/my' }, 'Мои записи')]),
+    ...(signedIn ? profile(me) : [h('a', { href: '/my' }, 'Мои брони')]),
   );
 }

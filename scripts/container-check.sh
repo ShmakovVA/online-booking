@@ -1,7 +1,6 @@
 #!/bin/sh
 # Собирает образ, запускает его с теми же ограничениями, что в compose.yaml, и проверяет их на деле.
 set -eu
-export WEBHOOK_SECRET="${WEBHOOK_SECRET:-container-check-secret}"
 trap 'docker compose down --volumes >/dev/null 2>&1' EXIT
 
 fail() { echo "ОШИБКА: $1"; docker compose logs; exit 1; }
@@ -13,7 +12,7 @@ curl --fail --silent http://127.0.0.1:3000/healthz | grep -q '"ok":true' || fail
 post() {
   curl --fail --silent --cookie-jar /tmp/jar --cookie /tmp/jar --header 'content-type: application/json' --data "$2" "http://127.0.0.1:3000$1"
 }
-post /api/auth/register '{"firstName":"Анна","lastName":"Иванова","phone":"+79001234567","code":"0000"}' >/dev/null || fail 'запись в базу не работает'
+post /api/auth/register '{"firstName":"Анна","lastName":"Иванова","phone":"+79001234567","businessName":"Студия","code":"0000"}' >/dev/null || fail 'запись в базу не работает'
 
 inspect() { docker inspect --format "$1" "$id"; }
 [ "$(inspect '{{.Config.User}}')" = '65532:65532' ] || fail 'процесс запущен не от nonroot'
@@ -29,5 +28,4 @@ docker compose restart booking >/dev/null
 docker compose up --detach --wait >/dev/null
 curl --fail --silent --cookie /tmp/jar http://127.0.0.1:3000/api/me | grep -q '79001234567' || fail 'данные пропали после перезапуска'
 
-if docker run --rm --env WEBHOOK_SECRET= online-booking:local >/dev/null 2>&1; then fail 'запуск без WEBHOOK_SECRET разрешён'; fi
 echo 'Контейнер: все проверки пройдены'

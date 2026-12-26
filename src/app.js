@@ -1,8 +1,24 @@
 import * as auth from './auth.js';
-import * as booking from './booking.js';
 import { HttpError } from './errors.js';
 import { createGoogle } from './google.js';
-import { validSignature } from './webhook.js';
+import { account } from './modules/account.js';
+import { business, createBusinesses } from './modules/business.js';
+import { integration } from './modules/integration.js';
+import { deliverDue } from './modules/outbox.js';
+import { rental } from './modules/rental.js';
+import { report } from './modules/report.js';
+
+/** Модули платформы. Новый модуль (CRM, финансы, расписание) добавляется строкой в этот список. */
+const MODULES = [account, business, rental, integration, report];
+
+/**
+ * Маршрут: метод, адрес, обработчик и настройки. isRaw: обработчику нужен исходный текст, например для проверки подписи.
+ * @typedef {[string, RegExp, (context: any) => any, { isRaw?: boolean }?]} Route
+ *
+ * Модуль объявляет свои маршруты и подписки на события других модулей (on). Модули не вызывают маршруты друг
+ * друга, а о брони узнают из событий, поэтому новый модуль не требует правок в аренде.
+ * @typedef {(core: any) => { routes: Route[], on?: Record<string, (type: string, data: any, context: any) => void> }} Module
+ */
 
 const TYPES = { js: 'text/javascript', css: 'text/css', html: 'text/html', svg: 'image/svg+xml' };
 const isPage = (path) => ['/', '/admin', '/my'].includes(path) || /^\/c\/[\w-]+$/.test(path);
@@ -60,247 +76,57 @@ function parseJson(request, raw) {
   return body;
 }
 
-const publicUser = (u) => (u ? { firstName: u.first_name, lastName: u.last_name, phone: u.phone } : null);
-
-/** Имя, фамилия и телефон из тела запроса, уже проверенные. */
-const personFrom = (body) => ({
-  firstName: auth.requireName(body.firstName, 'имя'),
-  lastName: auth.requireName(body.lastName, 'фамилию'),
-  phone: auth.normalizePhone(body.phone),
-});
-
 /**
  * Приложение без привязки к среде: принимает Request, возвращает Response.
  * @param {import('./schema.js').Db} db
- * @param {{ webhookSecret: string, secureCookie?: boolean, onMockWebhook?: (raw: string) => void,
- * google?: import('./google.js').GoogleConfig }} config
+ * @param {{ secureCookie?: boolean, customWebhooks?: boolean, google?: import('./google.js').GoogleConfig }} config
  */
-export function createApp(db, { webhookSecret, secureCookie = false, onMockWebhook = () => {}, google: googleConfig }) {
-  const google = createGoogle(db, googleConfig);
+export function createApp(db, config = {}) {
+  const google = createGoogle(db, config.google);
+  const businesses = createBusinesses(db);
+  const listeners = new Map();
 
   const need = (user) => {
     if (!user) throw new HttpError(401, 'Войдите по номеру телефона');
     return user;
   };
   /** Права проверяются на каждый запрос: удалённый администратор теряет доступ сразу. */
-  const needCalendar = ({ user, query }) => {
-    const calendars = booking.adminCalendars(db, need(user).id);
-    const slug = query.get('calendar');
-    const calendar = slug ? calendars.find((c) => c.slug === slug) : calendars[0];
-    if (!calendar) throw new HttpError(403, 'Нет доступа к календарю');
-    return { calendar, calendars };
+  const access = ({ user, query }) => {
+    const all = businesses.managedBy(need(user).id);
+    const slug = query.get('business');
+    const current = slug ? all.find((b) => b.slug === slug) : all[0];
+    if (!current) throw new HttpError(403, 'Нет доступа к этому бизнесу');
+    return { business: current, all };
   };
-  const needOwner = (context) => {
-    const { calendar } = needCalendar(context);
-    if (calendar.owner_id !== context.user.id) throw new HttpError(403, 'Это может сделать только владелец календаря');
-    return calendar;
+  const owner = (context) => {
+    const { business: current } = access(context);
+    if (current.owner_id !== context.user.id) throw new HttpError(403, 'Это может сделать только владелец');
+    return current;
   };
-  const isAdmin = (user) => booking.adminCalendars(db, user.id).length > 0;
+  /** Событие обрабатывается сразу и в той же транзакции: либо сохранится всё, либо ничего. */
+  const emit = (type, data, context) => {
+    for (const listener of listeners.get(type) ?? []) listener(type, data, context);
+  };
 
-  /** @type {[string, RegExp, (ctx: any) => object][]} */
-  const routes = [
-    [
-      'GET',
-      /^\/api\/me$/,
-      ({ user, googleUser }) => ({
-        user: publicUser(user),
-        isAdmin: Boolean(user && isAdmin(user)),
-        google: {
-          required: google.required,
-          email: googleUser?.email ?? null,
-          picture: googleUser?.picture ?? null,
-          phone: google.lastPhone(googleUser),
-        },
-      }),
-    ],
-
-    ['POST', /^\/api\/auth\/code$/, ({ body }) => ({ phone: auth.normalizePhone(body.phone) })],
-
-    [
-      'POST',
-      /^\/api\/auth\/login$/,
-      ({ body, login, googleUser }) => {
-        const phone = auth.normalizePhone(body.phone);
-        auth.verifyCode(phone, body.code);
-        const user = db.transaction(() => google.bind(auth.findUser(db, phone), googleUser));
-        if (!user) throw new HttpError(404, 'Этот номер ещё не зарегистрирован');
-        login(user);
-        return { isAdmin: isAdmin(user) };
-      },
-    ],
-
-    [
-      'POST',
-      /^\/api\/auth\/register$/,
-      ({ body, login, googleUser, now }) => {
-        const phone = auth.normalizePhone(body.phone);
-        auth.verifyCode(phone, body.code);
-        login(
-          db.transaction(() => {
-            const user = google.bind(auth.verifiedUser(db, { ...body, phone }, now), googleUser);
-            booking.ensureCalendar(db, user, body.businessName, body.timezone);
-            return user;
-          }),
-        );
-        return { ok: true };
-      },
-    ],
-
-    [
-      'POST',
-      /^\/api\/auth\/logout$/,
-      ({ logout }) => {
-        logout();
-        return { ok: true };
-      },
-    ],
-
-    [
-      'GET',
-      /^\/api\/admin$/,
-      (context) => {
-        const { calendar: c, calendars } = needCalendar(context);
-        return {
-          calendars: calendars.map((x) => ({ slug: x.slug, title: booking.calendarTitle(x) })),
-          calendar: {
-            slug: c.slug,
-            title: booking.calendarTitle(c),
-            timezone: c.timezone,
-            days: c.days,
-            hours: c.hours,
-            format: c.format,
-            capacity: c.capacity,
-            configured: Boolean(c.configured),
-            version: c.version,
-            isOwner: c.owner_id === context.user.id,
-          },
-          admins: booking.listAdmins(db, c),
-          bookings: booking.calendarBookings(db, c.id, context.now),
-          slots: booking.availableSlots(db, c, context.now),
-        };
-      },
-    ],
-
-    [
-      'POST',
-      /^\/api\/admin\/calendars$/,
-      (ctx) => {
-        const { user } = ctx;
-        needCalendar(ctx); // новый бизнес добавляет тот, кто уже ведёт календарь
-        const name = auth.requireName(ctx.body.businessName, 'название бизнеса');
-        return { slug: db.transaction(() => booking.createCalendar(db, user, name, ctx.body.timezone)) };
-      },
-    ],
-
-    [
-      'PUT',
-      /^\/api\/admin\/schedule$/,
-      (context) => {
-        booking.saveSchedule(db, needCalendar(context).calendar.id, context.body);
-        return { ok: true };
-      },
-    ],
-
-    [
-      'POST',
-      /^\/api\/admin\/bookings$/,
-      (context) => {
-        const { calendar } = needCalendar(context);
-        const client = personFrom(context.body);
-        const { bookingId } = booking.createBooking(db, {
-          slug: calendar.slug,
-          startsAt: context.body.startsAt,
-          now: context.now,
-          adminId: context.user.id,
-          resolveClient: () => ({ ...client, user: auth.invitedUser(db, client, context.now) }),
-        });
-        return { bookingId };
-      },
-    ],
-
-    [
-      'POST',
-      /^\/api\/admin\/bookings\/(\d+)\/cancel$/,
-      (context) => {
-        booking.cancelBooking(
-          db,
-          { calendarId: needCalendar(context).calendar.id },
-          Number(context.params[0]),
-          context.now,
-        );
-        return { ok: true };
-      },
-    ],
-
-    [
-      'POST',
-      /^\/api\/admin\/admins$/,
-      (context) => {
-        const calendar = needOwner(context);
-        const person = personFrom(context.body);
-        db.transaction(() => {
-          const user = auth.invitedUser(db, person, context.now);
-          booking.addAdmin(db, calendar.id, user, person.firstName, person.lastName);
-        });
-        return { ok: true };
-      },
-    ],
-
-    [
-      'POST',
-      /^\/api\/admin\/admins\/(\d+)\/remove$/,
-      (context) => {
-        booking.removeAdmin(db, needOwner(context), Number(context.params[0]));
-        return { ok: true };
-      },
-    ],
-
-    [
-      'GET',
-      /^\/api\/calendars\/([\w-]+)$/,
-      ({ params, now }) => {
-        const c = booking.calendarBySlug(db, params[0]);
-        return {
-          title: booking.calendarTitle(c),
-          timezone: c.timezone,
-          format: c.format,
-          slots: booking.availableSlots(db, c, now),
-        };
-      },
-    ],
-
-    [
-      'POST',
-      /^\/api\/calendars\/([\w-]+)\/bookings$/,
-      ({ params, body, user, login, googleUser, now }) => {
-        const client = personFrom(body);
-        const isVerified = user?.phone === client.phone; // вошедшему клиенту код повторно не нужен
-        if (!isVerified) auth.verifyCode(client.phone, body.code);
-        const result = booking.createBooking(db, {
-          slug: params[0],
-          startsAt: body.startsAt,
-          now,
-          resolveClient: () => ({
-            ...client,
-            user: isVerified ? user : google.bind(auth.verifiedUser(db, client, now), googleUser),
-          }),
-        });
-        if (!isVerified) login(result.user);
-        return { bookingId: result.bookingId };
-      },
-    ],
-
-    ['GET', /^\/api\/my\/bookings$/, ({ user }) => ({ bookings: booking.clientBookings(db, need(user).id) })],
-
-    [
-      'POST',
-      /^\/api\/my\/bookings\/(\d+)\/cancel$/,
-      ({ user, params, now }) => {
-        booking.cancelBooking(db, { clientId: need(user).id }, Number(params[0]), now);
-        return { ok: true };
-      },
-    ],
-  ];
+  const core = {
+    db,
+    config,
+    google,
+    businesses,
+    need,
+    access,
+    owner,
+    emit,
+    json,
+    self: (request) => fetchSafe(request),
+  };
+  /** @type {Route[]} */
+  const routes = [];
+  for (const module of MODULES) {
+    const { routes: own, on = {} } = module(core);
+    routes.push(...own);
+    for (const [type, listener] of Object.entries(on)) listeners.set(type, [...(listeners.get(type) ?? []), listener]);
+  }
 
   /** Маршруты с точным адресом, которым не нужна сессия. */
   const PLAIN = {
@@ -312,15 +138,6 @@ export function createApp(db, { webhookSecret, secureCookie = false, onMockWebho
     'GET /auth/google': (_request, url) => withHeaders(google.start(url)),
     'POST /auth/google/callback': async (request, _url, now) =>
       withHeaders(await google.callback(new URLSearchParams(await readBody(request)), request, now)),
-    // Локальная имитация внешней системы.
-    'POST /mock/webhook': async (request) => {
-      const raw = await readBody(request);
-      if (!validSignature(raw, request.headers.get('x-webhook-signature'), webhookSecret)) {
-        throw new HttpError(401, 'Неверная подпись');
-      }
-      onMockWebhook(raw);
-      return json(200, { received: true });
-    },
   };
 
   /** @param {Request} request @returns {Promise<Response>} */
@@ -332,18 +149,19 @@ export function createApp(db, { webhookSecret, secureCookie = false, onMockWebho
     const plain = PLAIN[`${request.method} ${path}`];
     if (plain) return plain(request, url, now);
 
-    for (const [method, pattern, handler] of routes) {
+    for (const [method, pattern, handler, { isRaw = false } = {}] of routes) {
       const match = method === request.method && pattern.exec(path);
       if (!match) continue;
       const cookies = auth.parseCookies(request);
-      const body = method === 'GET' ? undefined : parseJson(request, await readBody(request));
+      const raw = method === 'GET' ? '' : await readBody(request);
       const setCookies = [];
-      const cookie = (name, token) => setCookies.push(auth.sessionCookie(name, token, secureCookie));
-      const googleUser = google.session(cookies.gid, now);
-      const result = handler({
+      const cookie = (name, token) => setCookies.push(auth.sessionCookie(name, token, Boolean(config.secureCookie)));
+      const result = await handler({
         now,
-        body,
-        googleUser,
+        raw,
+        request,
+        body: method === 'GET' || isRaw ? undefined : parseJson(request, raw),
+        googleUser: google.session(cookies.gid, now),
         params: match.slice(1),
         query: url.searchParams,
         user: auth.sessionUser(db, cookies.sid, now),
@@ -355,23 +173,31 @@ export function createApp(db, { webhookSecret, secureCookie = false, onMockWebho
           cookie('gid', '');
         },
       });
-      const response = json(200, result);
+      const response = result instanceof Response ? result : json(200, result);
       for (const c of setCookies) response.headers.append('set-cookie', c);
       return response;
     }
     throw new HttpError(404, 'Не найдено');
   }
 
+  /** @param {Request} request @returns {Promise<Response>} */
+  async function fetchSafe(request) {
+    try {
+      return await handle(request);
+    } catch (error) {
+      if (error instanceof HttpError) return json(error.status, { error: error.message });
+      console.error(error);
+      return json(500, { error: 'Внутренняя ошибка' });
+    }
+  }
+
   return {
-    /** @param {Request} request @returns {Promise<Response>} */
-    async fetch(request) {
-      try {
-        return await handle(request);
-      } catch (error) {
-        if (error instanceof HttpError) return json(error.status, { error: error.message });
-        console.error(error);
-        return json(500, { error: 'Внутренняя ошибка' });
-      }
+    fetch: fetchSafe,
+    /** Отправляет накопившиеся события. Без внешнего адреса они приходят во встроенную имитацию. */
+    deliver: ({ url, retryBaseMs } = /** @type {{ url?: string, retryBaseMs?: number }} */ ({})) => {
+      const mock = 'http://localhost/mock/webhook';
+      const send = (to, init) => (to === mock ? fetchSafe(new Request(to, init)) : fetch(to, init));
+      return deliverDue(db, { url: url || mock, retryBaseMs, send });
     },
   };
 }

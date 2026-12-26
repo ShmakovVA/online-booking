@@ -26,9 +26,24 @@ export async function api(path, method = 'GET', body) {
 export const post = (path, body = {}) => api(path, 'POST', body);
 export const browserTz = () => new Intl.DateTimeFormat().resolvedOptions().timeZone;
 export const fmt = (ms, timeZone, options) => new Intl.DateTimeFormat('ru-RU', { timeZone, ...options }).format(ms);
-export const dayKey = (ms, tz) => fmt(ms, tz, { year: 'numeric', month: '2-digit', day: '2-digit' });
+const dayKey = (ms, tz) => fmt(ms, tz, { year: 'numeric', month: '2-digit', day: '2-digit' });
 export const time = (ms, tz) => fmt(ms, tz, { hour: '2-digit', minute: '2-digit' });
 export const when = (ms, tz) => `${fmt(ms, tz, { weekday: 'short', day: 'numeric', month: 'long' })}, ${time(ms, tz)}`;
+
+/** 1500 -> «1 500 ₽». */
+export const money = (rubles) =>
+  new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB', maximumFractionDigits: 0 }).format(rubles);
+/** «18:00–20:30», для конца в другие сутки добавляется дата. */
+export function span(from, to, tz) {
+  const isSameDay = dayKey(from, tz) === dayKey(to - 1, tz);
+  const date = isSameDay ? '' : `, ${fmt(to, tz, { day: 'numeric', month: 'short' })}`;
+  return `${time(from, tz)}–${time(to, tz)}${date}`;
+}
+/** 90 -> «1,5 ч». */
+export const hoursText = (minutes) => `${String(minutes / 60).replace('.', ',')} ч`;
+/** 570 -> «09:30». */
+export const clock = (minute) =>
+  `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
 
 export const field = (label, properties) => h('label', {}, label, h('input', properties));
 export const nameFields = (me) => [
@@ -57,6 +72,30 @@ export const phoneField = (me) =>
     value: me?.phone ?? '',
   });
 
+/** Выпадающий список с подписью. options: [значение, текст][]. */
+export function choice(label, properties, options, chosen) {
+  const select = h(
+    'select',
+    properties,
+    options.map(([value, text]) => h('option', { value, selected: value === chosen }, text)),
+  );
+  return h('label', {}, label, select);
+}
+
+/** Окно поверх страницы. Клавиатура, Escape и возврат фокуса работают средствами браузера. */
+export function openDialog(title, ...content) {
+  const close = h('button', { type: 'button', className: 'plain small', onclick: () => dialog.close() }, 'Закрыть');
+  const dialog = h(
+    'dialog',
+    { onclose: () => dialog.remove(), ariaLabel: title },
+    h('div', { className: 'dialog-head' }, h('h2', {}, title), close),
+    ...content,
+  );
+  document.body.append(dialog);
+  dialog.showModal();
+  return dialog;
+}
+
 export function form(fields, buttonText, onSubmit) {
   const error = h('p', { className: 'error' });
   error.setAttribute('role', 'alert');
@@ -83,10 +122,10 @@ export function form(fields, buttonText, onSubmit) {
   );
 }
 
-/** Шаг подтверждения телефона: заменяет содержимое box формой с кодом. */
 /** Группы цифр помогают заметить опечатку: +7 900 123-45-67. */
 export const formatPhone = (phone) => phone.replace(/^(\+7)(\d{3})(\d{3})(\d{2})(\d{2})$/, '$1 $2 $3-$4-$5');
 
+/** Шаг подтверждения телефона: заменяет содержимое box формой с кодом. */
 export async function confirmPhone(box, data, onCode, back) {
   const { phone } = await post('/auth/code', { phone: data.phone });
   box.replaceChildren(

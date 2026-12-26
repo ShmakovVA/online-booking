@@ -7,10 +7,11 @@ import { DatabaseSync } from 'node:sqlite';
 
 import { expect, test as base } from '@playwright/test';
 
-export const SECRET = 'e2e-secret';
+import { addDays, dayStart } from '../public/time.js';
+
 export const DAY = 86_400_000;
 export const HOUR = 3_600_000;
-const TZ = 'Europe/Moscow';
+export const TZ = 'Europe/Moscow';
 
 const listen = (server) => new Promise((r) => server.listen(0, '127.0.0.1', () => r(server.address().port)));
 
@@ -29,7 +30,6 @@ export async function startServer({ dbPath, webhookUrl, env: environment = {} })
     ...process.env,
     PORT: String(port),
     DB_PATH: dbPath,
-    WEBHOOK_SECRET: SECRET,
     WEBHOOK_RETRY_MS: '10',
     WEBHOOK_POLL_MS: '50',
     ...environment,
@@ -76,6 +76,7 @@ export async function startReceiver() {
     server.closeAllConnections();
   };
   receiver.forPhone = (phone) => receiver.got.filter((g) => g.event.data.client.phone === phone);
+  receiver.forBooking = (id) => receiver.got.filter((g) => g.event.data.bookingId === id);
   return receiver;
 }
 
@@ -129,42 +130,51 @@ export function apiClient(url) {
   c.get = (path) => c.send('GET', path);
   c.post = (path, body = {}) => c.send('POST', path, body);
   c.put = (path, body) => c.send('PUT', path, body);
-  c.book = (slug, startsAt, p = person()) =>
-    c.post(`/api/calendars/${slug}/bookings`, { ...p, startsAt, code: '0000' });
+  c.book = (slug, slot, p = person()) =>
+    c.post(`/api/businesses/${slug}/bookings`, { minutes: 60, ...p, ...slot, code: '0000' });
   return c;
 }
 
-export const SCHEDULE = {
-  days: [1, 2, 3, 4, 5, 6, 7],
-  hours: [10, 11, 12],
-  format: 'individual',
-  capacity: 1,
-  timezone: TZ,
-};
+const EVERY_DAY = [1, 2, 3, 4, 5, 6, 7];
+export const hours = (from, to, days = EVERY_DAY) => Object.fromEntries(days.map((d) => [d, [from * 60, to * 60]]));
+export const ROOM = { name: 'Зал 1', hours: hours(10, 22), minMinutes: 60, price: 1000, rules: [], discounts: [] };
 
-export async function makeCalendar(url, schedule = {}, businessName = 'Студия') {
+/** Бизнес с одним залом. slot(час): бронь через неделю, поэтому тесты не зависят от времени запуска. */
+export async function makeStudio(url, room = {}, businessName = 'Студия') {
   const admin = apiClient(url);
   const owner = person('Ольга', 'Петрова');
-  expect((await admin.post('/api/auth/register', { ...owner, businessName, code: '0000', timezone: TZ })).status).toBe(
-    200,
-  );
-  /** Сохраняет расписание с актуальной версией, как интерфейс. */
-  const save = async (patch) => {
-    const { version } = (await admin.get('/api/admin')).data.calendar;
-    return admin.put('/api/admin/schedule', { ...SCHEDULE, ...patch, version });
-  };
-  expect((await save(schedule)).status).toBe(200);
-  const { slug } = (await admin.get('/api/admin')).data.calendar;
-  const slots = async () => (await apiClient(url).get(`/api/calendars/${slug}`)).data.slots;
-  const startsAt = (await slots()).at(-1).startsAt; // последний день: не зависит от времени запуска
+  const registration = { ...owner, businessName, code: '0000', timezone: TZ };
+  expect((await admin.post('/api/auth/register', registration)).status).toBe(200);
+  const { status, data } = await admin.post('/api/admin/rooms', { ...ROOM, ...room });
+  expect(status, data.error).toBe(200);
+  const [roomId] = data.roomIds;
+  const { business, day } = (await admin.get('/api/admin')).data;
+  const date = addDays(day.today, 7);
+  const at = (hour, days = 0) => dayStart(addDays(date, days), TZ) + hour * HOUR;
+  const slot = (hour = 12, patch = {}) => ({ roomId, startsAt: at(hour), minutes: 60, ...patch });
+  const state = async () => (await admin.get(`/api/admin?date=${date}`)).data;
   return {
     admin,
     owner,
-    slug,
-    slots,
-    startsAt,
-    save,
-    free: async (at = startsAt) => (await slots()).find((s) => s.startsAt === at)?.free,
+    slug: business.slug,
+    roomId,
+    date,
+    at,
+    slot,
+    state,
+    /** Брони выбранного дня. */
+    bookings: async () => (await state()).day.bookings,
+    adminBook: (hour, patch = {}, session = admin) =>
+      session.post(`/api/admin/bookings?business=${business.slug}`, { ...person(), ...slot(hour), ...patch }),
+    /** Меняет зал, как интерфейс: с актуальной версией. */
+    saveRoom: async (patch) => {
+      const current = (await state()).rooms.find((r) => r.id === roomId);
+      return admin.put(`/api/admin/rooms/${roomId}`, { ...current, ...patch });
+    },
+    isFree: async (hour = 12) => {
+      const page = (await apiClient(url).get(`/api/businesses/${business.slug}?date=${date}`)).data;
+      return page.rooms.find((r) => r.id === roomId)?.slots.find((s) => s.at === at(hour))?.free;
+    },
   };
 }
 
@@ -228,11 +238,11 @@ export async function confirmCode(page, code = '0000') {
   await page.getByLabel('Код', { exact: true }).fill(code);
   await page.getByRole('button', { name: 'Подтвердить' }).click();
 }
-export async function registerUi(page, p, businessName) {
+export async function registerUi(page, p, businessName = 'Студия') {
   await page.goto('/');
-  const form = box(page, 'Создать календарь');
+  const form = box(page, 'Создать бизнес');
   await fillPerson(form, p);
-  if (businessName) await form.getByLabel(/Название бизнеса/).fill(businessName);
+  await form.getByLabel(/Название бизнеса/).fill(businessName);
   await form.getByRole('button', { name: 'Продолжить' }).click();
   await confirmCode(page);
   await expect(page).toHaveURL(/\/admin$/);
@@ -244,18 +254,34 @@ export async function loginUi(page, phone, path = '/my') {
   await form.getByRole('button', { name: 'Получить код' }).click();
   await confirmCode(page);
 }
-/** Открывает календарь и выбирает последнюю дату и указанное время. */
-export async function pickSlot(page, slug, time = '12:00') {
-  await page.goto(`/c/${slug}`);
-  await page.getByRole('group', { name: 'Дата' }).getByRole('button').last().click();
-  await chip(page, 'Время', time).click();
+/** Страница клиента: дата, зал и начало. */
+export async function pickSlot(page, c, time = '12:00', room = 'Зал 1', origin = '') {
+  await page.goto(`${origin}/c/${c.slug}`);
+  await pickDate(page, c.date);
+  await chip(page, 'Зал', room).click();
+  await chip(page, 'Начало', time).click();
 }
-export async function bookUi(page, slug, p, time) {
-  await pickSlot(page, slug, time);
+export async function pickDate(page, date) {
+  const answer = page.waitForResponse((r) => r.url().includes(`date=${date}`));
+  await page.getByLabel('Другая дата').fill(date);
+  await answer;
+  await expect(page.getByLabel('Другая дата')).toHaveValue(date);
+}
+export async function bookUi(page, c, p, time, room) {
+  await pickSlot(page, c, time, room);
   await fillPerson(page, p);
-  await page.getByRole('button', { name: 'Записаться' }).click();
+  await page.getByRole('button', { name: 'Забронировать' }).click();
   await confirmCode(page);
 }
+/** Открывает календарь администратора на нужном дне. */
+export async function openDay(page, date) {
+  const input = page.locator('.calendar').getByLabel('Дата');
+  const answer = page.waitForResponse((r) => r.url().includes(`date=${date}`));
+  await input.fill(date);
+  await answer;
+  await expect(input).toHaveValue(date);
+}
+export const block = (page, text) => page.locator('.block').filter({ hasText: text });
 
 export { expect } from '@playwright/test';
 
@@ -267,7 +293,7 @@ export async function logoutUi(page) {
 
 /** Переключает раздел на экране администратора. */
 export async function openTab(page, name) {
-  const link = page.getByRole('navigation', { name: 'Разделы календаря' }).getByRole('link', { name });
+  const link = page.getByRole('navigation', { name: 'Разделы бизнеса' }).getByRole('link', { name });
   await link.click();
   await expect(link).toHaveAttribute('aria-current', 'page');
 }

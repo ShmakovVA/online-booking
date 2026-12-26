@@ -27,6 +27,13 @@ export function requireName(value, label) {
   return name;
 }
 
+/** Имя, фамилия и телефон из тела запроса, уже проверенные. */
+export const personFrom = (body) => ({
+  firstName: requireName(body.firstName, 'имя'),
+  lastName: requireName(body.lastName, 'фамилию'),
+  phone: normalizePhone(body.phone),
+});
+
 export const findUser = (db, phone) => db.prepare('SELECT * FROM users WHERE phone = ?').get(phone);
 
 /**

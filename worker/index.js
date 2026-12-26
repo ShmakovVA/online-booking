@@ -1,8 +1,8 @@
 import { DurableObject } from 'cloudflare:workers';
 
 import { createApp, serveStatic } from '../src/app.js';
+import { nextAttemptAt } from '../src/modules/outbox.js';
 import { migrate } from '../src/schema.js';
-import { deliverDue, nextAttemptAt } from '../src/webhook.js';
 import files from './public.gen.js';
 
 /** Тот же интерфейс базы, что и в src/db.js, поверх SQLite внутри Durable Object. */
@@ -29,9 +29,8 @@ export class BookingService extends DurableObject {
     this.db = durableDatabase(context.storage);
     migrate(this.db);
     this.app = createApp(this.db, {
-      webhookSecret: environment.WEBHOOK_SECRET,
       secureCookie: true,
-      onMockWebhook: (raw) => console.log('[внешняя система] получено событие', JSON.parse(raw).id), // без личных данных
+      customWebhooks: true, // Worker не имеет доступа к внутренним сетям
       google: {
         required: true, // тестовый код 0000 известен всем, поэтому в интернете нужен второй барьер
         clientId: environment.GOOGLE_CLIENT_ID,
@@ -55,12 +54,7 @@ export class BookingService extends DurableObject {
 
   /** Вместо постоянного опроса очереди: просыпаемся ровно к следующей попытке. */
   async alarm() {
-    const external = this.env.WEBHOOK_URL;
-    await deliverDue(this.db, {
-      url: external || `${this.env.PUBLIC_URL}/mock/webhook`,
-      secret: this.env.WEBHOOK_SECRET,
-      send: external ? undefined : (url, init) => this.app.fetch(new Request(url, init)),
-    });
+    await this.app.deliver({ url: this.env.WEBHOOK_URL });
     await this.schedule();
   }
 }
@@ -81,7 +75,6 @@ const tooMany = () =>
 
 export default {
   async fetch(request, environment) {
-    if (!environment.WEBHOOK_SECRET) return new Response('WEBHOOK_SECRET не задан', { status: 503 });
     const page = serveStatic(files, request);
     if (page) return page;
     if (!(await isAllowed(request, environment))) return tooMany();

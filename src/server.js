@@ -5,27 +5,19 @@ import { pipeline } from 'node:stream/promises';
 
 import { createApp, serveStatic } from './app.js';
 import { openDb as openDatabase } from './db.js';
-import { startWorker } from './webhook.js';
+import { startWorker } from './modules/outbox.js';
 
 const { env } = process;
 const port = Number(env.PORT ?? 3000);
 const publicUrl = (env.PUBLIC_URL ?? `http://localhost:${port}`).replace(/\/$/, '');
-const webhookUrl = env.WEBHOOK_URL || `http://127.0.0.1:${port}/mock/webhook`;
-const webhookSecret = env.WEBHOOK_SECRET || 'dev-secret';
-if (env.NODE_ENV === 'production' && webhookSecret === 'dev-secret') {
-  console.error('В продакшене задайте WEBHOOK_SECRET');
-  process.exit(1);
-}
-
 const publicDir = new URL('../public/', import.meta.url);
 const files = Object.fromEntries(
   readdirSync(publicDir).map((name) => [name, readFileSync(new URL(name, publicDir), 'utf8')]),
 );
 const db = openDatabase(env.DB_PATH ?? 'data/booking.db');
 const app = createApp(db, {
-  webhookSecret,
   secureCookie: publicUrl.startsWith('https:'),
-  onMockWebhook: (raw) => console.log('[внешняя система] получено:', raw),
+  customWebhooks: env.WEBHOOK_CUSTOM === '1',
   google: {
     required: Boolean(env.GOOGLE_CLIENT_ID) || env.GOOGLE_REQUIRED === '1',
     clientId: env.GOOGLE_CLIENT_ID,
@@ -64,13 +56,10 @@ server.requestTimeout = 30_000;
 
 server.listen(port, () => {
   console.log(`Сервис запущен: ${publicUrl}`);
-  console.log(`Webhook отправляется на: ${webhookUrl}`);
-  const stop = startWorker(db, {
-    url: webhookUrl,
-    secret: webhookSecret,
-    retryBaseMs: Number(env.WEBHOOK_RETRY_MS ?? 2000),
-    pollMs: Number(env.WEBHOOK_POLL_MS ?? 1000),
-  });
+  console.log(`Webhook отправляется на: ${env.WEBHOOK_URL || 'встроенную имитацию'}`);
+  const retryBaseMs = Number(env.WEBHOOK_RETRY_MS ?? 2000);
+  const deliver = () => app.deliver({ url: env.WEBHOOK_URL, retryBaseMs });
+  const stop = startWorker(deliver, Number(env.WEBHOOK_POLL_MS ?? 1000));
   for (const signal of ['SIGINT', 'SIGTERM']) {
     process.on(signal, () => {
       stop();

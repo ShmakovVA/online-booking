@@ -3,40 +3,75 @@ import AxeBuilder from '@axe-core/playwright';
 import {
   apiClient,
   box,
+  chip,
   confirmCode,
   expect,
-  expectToast,
   fillPerson,
+  hours,
   loginUi,
   logoutUi,
-  makeCalendar,
+  makeStudio,
+  openDay,
   openFromProfile,
   openTab,
   person,
+  pickDate,
   pickSlot,
   registerUi,
+  ROOM,
   test,
 } from './helpers.js';
 
-test('[N1] администратор получает ссылку без настройки: 3 обязательных поля, код, одна кнопка', async ({ page }) => {
+test('[N1] администратор получает ссылку сразу: 4 поля, код, одна кнопка', async ({ page }) => {
   await page.goto('/');
-  await expect(box(page, 'Создать календарь').locator('input[required]')).toHaveCount(3);
+  await expect(box(page, 'Создать бизнес').locator('input[required]')).toHaveCount(4);
   await registerUi(page, person());
-  await page.getByRole('button', { name: 'Сохранить и получить ссылку' }).click();
+  await page.getByRole('button', { name: 'Создать', exact: true }).click();
   await expect(box(page, 'Ссылка для клиентов')).toBeVisible();
 });
 
-test('[N1] новый клиент заполняет только 3 поля и код', async ({ page, app }) => {
-  const c = await makeCalendar(app.url);
-  await pickSlot(page, c.slug);
-  await expect(page.locator('main input')).toHaveCount(3);
+test('[N1] новый клиент заполняет только 3 обязательных поля и код', async ({ page, app }) => {
+  const c = await makeStudio(app.url);
+  await pickSlot(page, c);
+  await expect(page.locator('main input[required]')).toHaveCount(3);
 });
 
+/** Обходит все разделы администратора и окна зала и брони. */
+async function visitAdmin(page, c, check) {
+  await loginUi(page, c.owner.phone, '/admin');
+  await openDay(page, c.date);
+  await expect(page.locator('.block')).toHaveCount(1);
+  await check('календарь');
+  await page.locator('.block').click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await check('окно брони');
+  await page.getByRole('dialog').getByRole('button', { name: 'Перенести' }).click();
+  await expect(page.locator('dialog .total').last()).toBeVisible();
+  await check('перенос');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await openTab(page, 'Залы');
+  await check('залы');
+  await page.getByRole('button', { name: /^Изменить:/ }).click();
+  await page.getByRole('button', { name: 'Добавить тариф' }).click();
+  await page.getByRole('button', { name: 'Добавить скидку' }).click();
+  await check('окно зала');
+  await page.keyboard.press('Escape');
+  await openTab(page, 'Отчёт');
+  await expect(page.locator('.tile')).toHaveCount(4);
+  await check('отчёт');
+  await openTab(page, 'Связь');
+  await expect(box(page, 'Отправленные события').locator('.row')).toHaveCount(1);
+  await check('связь');
+  await openTab(page, 'Бизнес');
+  await check('бизнес');
+}
+
 test('[N2][N5] страницы без горизонтальной прокрутки и нарушений доступности', async ({ page, app }) => {
-  const name = 'Оченьдлинноеназваниебезпробеловчтобыпроверитьпереносстрокнаузкомэкранетелефона';
-  const c = await makeCalendar(app.url, { format: 'group', capacity: 2 }, name);
+  const name = 'ОченьдлинноеназваниебезпробеловчтобыпроверитьпереносНаЭкране';
+  const c = await makeStudio(app.url, { name, location: name }, name);
   const p = person('Константин', 'Константинопольский');
-  await apiClient(app.url).book(c.slug, c.startsAt, p);
+  await apiClient(app.url).book(c.slug, c.slot(12), p);
   const check = async (where) => {
     const { overflow, view } = await page.evaluate(() => ({
       overflow: document.documentElement.scrollWidth,
@@ -49,52 +84,66 @@ test('[N2][N5] страницы без горизонтальной прокру
   await page.goto('/');
   await expect(box(page, 'Вход')).toBeVisible();
   await check('главная');
-  await pickSlot(page, c.slug, '11:00');
-  await check('календарь');
+  await pickSlot(page, c, '14:00', /^(?:Зал|Очень)/);
+  await expect(page.locator('.total')).toBeVisible();
+  await check('страница клиента');
   await loginUi(page, p.phone);
   await expect(page.locator('.row')).toHaveCount(1);
   await check('мои записи');
   await logoutUi(page);
-  await expect(box(page, 'Создать календарь')).toBeVisible();
-  await loginUi(page, c.owner.phone, '/admin');
-  await expect(box(page, 'Предстоящие записи').locator('.row')).toHaveCount(1);
-  await check('администратор');
+  await expect(box(page, 'Создать бизнес')).toBeVisible();
+  await visitAdmin(page, c, check);
 });
 
-test('[N5] запись полностью с клавиатуры', async ({ page, app }) => {
-  const c = await makeCalendar(app.url);
+test('[N5] бронь полностью с клавиатуры', async ({ page, app }) => {
+  const c = await makeStudio(app.url);
   await page.goto(`/c/${c.slug}`);
-  const last = page.getByRole('group', { name: 'Дата' }).getByRole('button').last();
-  await last.focus();
-  await page.keyboard.press('Enter');
-  const time = page.getByRole('group', { name: 'Время', exact: true }).getByRole('button').last();
-  await time.focus();
-  await page.keyboard.press('Space');
+  const press = async (group, button, key) => {
+    const target = chip(page, group, button);
+    await target.focus();
+    await page.keyboard.press(key);
+    return target;
+  };
+  await pickDate(page, c.date);
+  const room = await press('Зал', 'Зал 1', 'Enter');
+  await expect(room).toBeFocused(); // перерисовка не теряет фокус
+  const start = await press('Начало', '12:00', 'Space');
+  await expect(start).toBeFocused();
   await fillPerson(page, person());
   await page.keyboard.press('Enter');
   await expect(page.getByLabel('Код', { exact: true })).toBeFocused();
   await page.keyboard.type('0000');
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('heading', { name: 'Вы записаны' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Зал забронирован' })).toBeVisible();
 });
 
-test('[N5] после выбора кнопкой фокус клавиатуры не теряется', async ({ page, app }) => {
-  const c = await makeCalendar(app.url);
-  await page.goto(`/c/${c.slug}`);
-  const time = page.getByRole('group', { name: 'Время', exact: true }).getByRole('button').last();
-  await page.getByRole('group', { name: 'Дата' }).getByRole('button').last().press('Enter');
-  await time.press('Enter');
-  await expect(time).toBeFocused();
+test('[N5] администратор бронирует с клавиатуры, окно возвращает фокус', async ({ page, app }) => {
+  const c = await makeStudio(app.url);
+  await loginUi(page, c.owner.phone, '/admin');
+  await openDay(page, c.date);
+  const open = page.getByRole('button', { name: 'Забронировать' });
+  await open.focus();
+  await page.keyboard.press('Enter');
+  const form = page.getByRole('dialog');
+  await expect(form).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(form).toHaveCount(0);
+  await expect(open).toBeFocused();
+  await page.keyboard.press('Enter');
+  await fillPerson(form, person('Клавиша', 'Ввод'));
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.block')).toContainText('Клавиша Ввод');
 });
 
 test('[N3] разметка в именах и названиях не исполняется', async ({ page, app }) => {
   const evil = '<img src=x onerror=window.hacked=1>';
-  const c = await makeCalendar(app.url, {}, evil);
-  await apiClient(app.url).book(c.slug, c.startsAt, person(evil, evil));
+  const c = await makeStudio(app.url, { name: evil, location: evil }, evil);
+  await apiClient(app.url).book(c.slug, c.slot(12), person(evil, evil));
   await page.goto(`/c/${c.slug}`);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(evil);
   await loginUi(page, c.owner.phone, '/admin');
-  await expect(box(page, 'Предстоящие записи')).toContainText(evil);
+  await openDay(page, c.date);
+  await expect(page.locator('.block')).toContainText(evil);
   expect(await page.evaluate(() => globalThis.hacked)).toBeUndefined();
   await expect(page.locator('main img')).toHaveCount(0);
 });
@@ -107,28 +156,28 @@ test('[N3] закрытые страницы без входа предлага�
 });
 
 test('[N4] обрыв связи: ошибка видна, повтор срабатывает', async ({ page, app }) => {
-  const c = await makeCalendar(app.url);
-  await pickSlot(page, c.slug);
+  const c = await makeStudio(app.url);
+  await pickSlot(page, c);
   await fillPerson(page, person());
-  await page.getByRole('button', { name: 'Записаться' }).click();
+  await page.getByRole('button', { name: 'Забронировать' }).click();
   await page.route('**/bookings', (r) => r.abort());
   await confirmCode(page);
   await expect(page.getByRole('alert').filter({ hasText: 'Нет связи с сервером' })).toBeVisible();
   await page.unroute('**/bookings');
   await page.getByRole('button', { name: 'Подтвердить' }).click();
-  await expect(page.getByRole('heading', { name: 'Вы записаны' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Зал забронирован' })).toBeVisible();
 });
 
 test('[N2] экран 320 точек: без прокрутки вбок, кнопки не ниже 44 точек', async ({ page, app }) => {
   await page.setViewportSize({ width: 320, height: 640 });
-  const c = await makeCalendar(app.url, { format: 'group', capacity: 2 });
+  const c = await makeStudio(app.url, { location: 'Тверская улица, 1' });
   const p = person('Константин', 'Константинопольский');
-  await apiClient(app.url).book(c.slug, c.startsAt, p);
+  await apiClient(app.url).book(c.slug, c.slot(12), p);
   const check = async (where) => {
     const { width, small } = await page.evaluate(() => ({
       width: document.documentElement.scrollWidth,
       small: [...document.querySelectorAll('button, header a, a.button, select, input')]
-        .filter((el) => el.checkVisibility() && el.getBoundingClientRect().height < 44)
+        .filter((el) => el.checkVisibility() && (el.closest('label.check') ?? el).getBoundingClientRect().height < 44)
         .map((el) => el.outerHTML.slice(0, 80)),
     }));
     expect(width, where).toBeLessThanOrEqual(320);
@@ -137,11 +186,10 @@ test('[N2] экран 320 точек: без прокрутки вбок, кно
   await page.goto('/');
   await expect(box(page, 'Вход')).toBeVisible();
   await check('главная');
-  await pickSlot(page, c.slug, '11:00');
-  await check('календарь');
-  await loginUi(page, c.owner.phone, '/admin');
-  await expect(box(page, 'Предстоящие записи').locator('.row')).toHaveCount(1);
-  await check('администратор');
+  await pickSlot(page, c, '14:00', /^(?:Зал|Очень)/);
+  await expect(page.locator('.total')).toBeVisible();
+  await check('страница клиента');
+  await visitAdmin(page, c, check);
 });
 
 test('[N6] анимация спокойная и отключается системной настройкой', async ({ page }) => {
@@ -170,9 +218,9 @@ test('[N6] анимация спокойная и отключается сис�
 
 test('[N7] шапка в одну строку при 320 точках, выход в меню профиля', async ({ page, app }) => {
   await page.setViewportSize({ width: 320, height: 640 });
-  const c = await makeCalendar(app.url);
+  const c = await makeStudio(app.url);
   const client = person('Константин', 'Константинопольский');
-  await apiClient(app.url).book(c.slug, c.startsAt, client);
+  await apiClient(app.url).book(c.slug, c.slot(12), client);
   for (const phone of [client.phone, c.owner.phone]) {
     await loginUi(page, phone);
     const profile = page.getByRole('button', { name: 'Профиль' });
@@ -180,9 +228,9 @@ test('[N7] шапка в одну строку при 320 точках, выхо
     expect((await page.locator('header').boundingBox()).height).toBeLessThanOrEqual(64);
     const exit = page.getByRole('button', { name: 'Выйти' });
     await expect(exit).toBeHidden();
-    await expect(page.locator('header').getByRole('link')).toHaveText(['Онлайн-запись']); // только знак
+    await expect(page.locator('header').getByRole('link')).toHaveText(['Аренда залов']); // только знак
     await profile.click();
-    await expect(page.locator('.menu').getByRole('link', { name: 'Мои записи' })).toBeVisible();
+    await expect(page.locator('.menu').getByRole('link', { name: 'Мои брони' })).toBeVisible();
     await expect(exit).toBeInViewport({ ratio: 1 });
     const button = await exit.boundingBox();
     const text = await page.locator('.account span').boundingBox();
@@ -202,55 +250,75 @@ test('[N6] небо закрывает экран с запасом под ни�
 });
 
 test('[N8] экран администратора разделён переключателем, раздел и ввод сохраняются', async ({ page, app }) => {
-  const c = await makeCalendar(app.url);
-  await apiClient(app.url).book(c.slug, c.startsAt);
+  const c = await makeStudio(app.url);
+  await apiClient(app.url).book(c.slug, c.slot(12));
   await loginUi(page, c.owner.phone, '/admin');
-  const switcher = page.getByRole('navigation', { name: 'Разделы календаря' });
+  const switcher = page.getByRole('navigation', { name: 'Разделы бизнеса' });
   await expect(switcher).toBeVisible();
   const header = await page.locator('header').boundingBox();
   const top = await switcher.boundingBox();
   expect(top.y - header.y - header.height).toBeLessThanOrEqual(24); // сразу под шапкой
-  await expect(switcher.getByRole('link')).toHaveText(['Записи1', 'Расписание', 'Команда']);
+  await expect(switcher.getByRole('link')).toHaveText(['Календарь1', 'Залы', 'Отчёт', 'Связь', 'Бизнес']);
 
   const visible = () => page.locator('main section:visible h2').allTextContents();
-  expect(await visible()).toEqual(['Предстоящие записи', 'Ссылка для клиентов', 'Записать клиента']);
-  await box(page, 'Записать клиента').getByLabel('Фамилия').fill('Черновик');
-  await openTab(page, 'Расписание');
-  expect(await visible()).toEqual(['Расписание']);
-  await openTab(page, 'Команда');
-  expect(await visible()).toEqual(['Администраторы']);
+  expect((await visible()).slice(1)).toEqual(['Ждут подтверждения', 'Ссылка для клиентов']);
+  await openTab(page, 'Залы');
+  expect(await visible()).toEqual(['Залы и тарифы', 'Промокоды']);
+  await page.getByLabel('Промокод', { exact: true }).fill('ЧЕРНОВИК');
+  await openTab(page, 'Бизнес');
+  expect(await visible()).toEqual(['Бизнес', 'Администраторы']);
+  await page.goBack();
+  await expect(page.getByLabel('Промокод', { exact: true })).toHaveValue('ЧЕРНОВИК');
+  await openTab(page, 'Бизнес');
   await page.reload();
   await expect(box(page, 'Администраторы')).toBeVisible(); // раздел помнит адрес
-  await openTab(page, 'Записи');
-  await box(page, 'Записать клиента').getByLabel('Фамилия').fill('Черновик');
-  await openTab(page, 'Команда');
-  await page.goBack();
-  await expect(box(page, 'Записать клиента').getByLabel('Фамилия')).toHaveValue('Черновик');
-
-  await openTab(page, 'Расписание');
-  await page.getByRole('button', { name: 'Сохранить' }).click();
-  await expectToast(page, 'Расписание сохранено');
   await page.evaluate(() => globalThis.scrollTo(0, 600));
   await expect(switcher).toBeInViewport({ ratio: 1 }); // переключатель не уезжает
 });
 
 test('[N8] ссылка для клиентов занимает одну строку, знак ведёт администратора в календарь', async ({ page, app }) => {
-  const c = await makeCalendar(app.url);
+  const c = await makeStudio(app.url);
   await loginUi(page, c.owner.phone, '/admin');
   expect((await page.locator('.share').boundingBox()).height).toBeLessThanOrEqual(96);
-  await openFromProfile(page, 'Мои записи');
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Мои записи');
-  await page.locator('header').getByRole('link', { name: 'Онлайн-запись' }).click();
+  await openFromProfile(page, 'Мои брони');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Мои брони');
+  await page.locator('header').getByRole('link', { name: 'Аренда залов' }).click();
   await expect(page).toHaveURL(/\/admin$/);
 });
 
-test('[U1] на компьютере записи и форма стоят рядом', async ({ page, app }) => {
+test('[U1] календарь: на компьютере весь день без прокрутки, на телефоне зал всегда виден', async ({ page, app }) => {
+  const c = await makeStudio(app.url, { hours: hours(9, 22) });
+  const planner = page.getByRole('region', { name: 'Календарь залов' });
+  const size = () => planner.evaluate((el) => [el.scrollWidth, el.clientWidth]);
   await page.setViewportSize({ width: 1440, height: 900 });
-  const c = await makeCalendar(app.url);
   await loginUi(page, c.owner.phone, '/admin');
-  const list = await box(page, 'Предстоящие записи').boundingBox();
-  const form = await box(page, 'Записать клиента').boundingBox();
-  expect(form.x).toBeGreaterThan(list.x + list.width);
-  expect(Math.abs(form.y - list.y)).toBeLessThanOrEqual(1);
-  expect(form.x + form.width).toBeLessThanOrEqual(1440);
+  await openDay(page, c.date);
+  const [wide, view] = await size();
+  expect(view).toBeGreaterThan(1000);
+  expect(wide).toBeLessThanOrEqual(view);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const [long, narrow] = await size();
+  expect(long).toBeGreaterThan(narrow);
+  await planner.evaluate((el) => {
+    el.scrollLeft = 400;
+  });
+  const label = page.locator('.line:not(.head) .room-label');
+  const place = await label.boundingBox();
+  expect(place.x).toBeGreaterThanOrEqual((await planner.boundingBox()).x - 1);
+  await expect(label).toBeInViewport({ ratio: 1 });
+});
+
+test('[P1] календарь с 30 залами и 300 бронями открывается быстро', async ({ page, app }) => {
+  const c = await makeStudio(app.url, { hours: hours(9, 23) });
+  await c.admin.post('/api/admin/rooms', { ...ROOM, name: 'Зал', hours: hours(9, 23), count: 29 });
+  const { rooms } = await c.state();
+  const p = person();
+  await Promise.all(
+    rooms.flatMap((r) => Array.from({ length: 10 }, (_, i) => c.adminBook(10 + i, { ...p, roomId: r.id }))),
+  );
+  await loginUi(page, c.owner.phone, '/admin');
+  const started = Date.now();
+  await openDay(page, c.date);
+  await expect(page.locator('.block')).toHaveCount(300);
+  expect(Date.now() - started).toBeLessThan(3000);
 });

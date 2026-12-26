@@ -1,3 +1,5 @@
+import { randomBytes } from 'node:crypto';
+
 /**
  * Минимальный интерфейс базы, общий для Node.js и Cloudflare Durable Object.
  * @typedef {object} Db
@@ -29,64 +31,128 @@ CREATE TABLE IF NOT EXISTS google_sessions (
   expires_at INTEGER NOT NULL,
   picture TEXT
 );
--- Календарь администратора. Один человек (телефон) может быть и администратором, и клиентом.
-CREATE TABLE IF NOT EXISTS calendars (
+-- Бизнес: граница, которую не пересекают данные разных компаний.
+CREATE TABLE IF NOT EXISTS businesses (
   id INTEGER PRIMARY KEY,
   owner_id INTEGER NOT NULL REFERENCES users(id),
   slug TEXT NOT NULL UNIQUE,
-  business_name TEXT,
+  name TEXT NOT NULL,
   timezone TEXT NOT NULL,
-  days TEXT NOT NULL DEFAULT '[]',    -- ISO-дни недели, 1 = понедельник
-  hours TEXT NOT NULL DEFAULT '[]',   -- часы начала записи, 0..23
-  format TEXT NOT NULL DEFAULT 'individual' CHECK (format IN ('individual','group')),
-  capacity INTEGER NOT NULL DEFAULT 1 CHECK (capacity >= 1),
-  configured INTEGER NOT NULL DEFAULT 0,
-  version INTEGER NOT NULL DEFAULT 0  -- растёт при каждом сохранении: защита от потерянных правок
+  webhook_url TEXT,                   -- NULL: общий адрес сервиса или встроенная имитация
+  webhook_secret TEXT NOT NULL,       -- подпись событий в обе стороны
+  api_key_hash TEXT UNIQUE
 );
--- Все администраторы календаря, включая владельца.
-CREATE TABLE IF NOT EXISTS calendar_admins (
-  calendar_id INTEGER NOT NULL REFERENCES calendars(id),
+-- Все администраторы бизнеса, включая владельца.
+CREATE TABLE IF NOT EXISTS business_admins (
+  business_id INTEGER NOT NULL REFERENCES businesses(id),
   user_id INTEGER NOT NULL REFERENCES users(id),
   first_name TEXT NOT NULL,
   last_name TEXT NOT NULL,
-  PRIMARY KEY (calendar_id, user_id)
+  PRIMARY KEY (business_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS rooms (
+  id INTEGER PRIMARY KEY,
+  business_id INTEGER NOT NULL REFERENCES businesses(id),
+  name TEXT NOT NULL,
+  location TEXT NOT NULL DEFAULT '',
+  hours TEXT NOT NULL,                -- {"1":[540,1320]}: день недели и минуты от полуночи
+  min_minutes INTEGER NOT NULL,
+  price INTEGER NOT NULL,             -- рублей за час, если не подошло ни одно правило
+  rules TEXT NOT NULL DEFAULT '[]',   -- [{days,from,to,price}], не пересекаются
+  discounts TEXT NOT NULL DEFAULT '[]', -- [{minutes,percent}] за длительность
+  active INTEGER NOT NULL DEFAULT 1,
+  version INTEGER NOT NULL DEFAULT 0, -- растёт при каждом сохранении: защита от потерянных правок
+  UNIQUE (id, business_id)
+);
+CREATE TABLE IF NOT EXISTS promo_codes (
+  business_id INTEGER NOT NULL REFERENCES businesses(id),
+  code TEXT NOT NULL,
+  percent INTEGER NOT NULL CHECK (percent BETWEEN 1 AND 100),
+  max_uses INTEGER,
+  PRIMARY KEY (business_id, code)
 );
 CREATE TABLE IF NOT EXISTS bookings (
   id INTEGER PRIMARY KEY,
-  calendar_id INTEGER NOT NULL REFERENCES calendars(id),
+  business_id INTEGER NOT NULL,
+  room_id INTEGER NOT NULL,
   client_id INTEGER NOT NULL REFERENCES users(id),
   first_name TEXT NOT NULL,
   last_name TEXT NOT NULL,
   starts_at INTEGER NOT NULL,         -- UTC, мс
-  seat INTEGER NOT NULL,              -- номер места в слоте
-  created_by INTEGER REFERENCES users(id), -- администратор; NULL, если клиент записался сам
+  ends_at INTEGER NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('new','confirmed','completed','no_show','cancelled')),
+  payment_status TEXT NOT NULL DEFAULT 'unpaid' CHECK (payment_status IN ('unpaid','paid','refunded')),
+  price INTEGER NOT NULL,             -- цена на момент брони, новый тариф её не меняет
+  quote TEXT NOT NULL,                -- из каких частей сложилась цена
+  promo TEXT,
+  comment TEXT NOT NULL DEFAULT '',
+  source TEXT NOT NULL,               -- client, admin, api
+  created_by INTEGER REFERENCES users(id),
+  series_id TEXT,
+  external_id TEXT,                   -- номер во внешней системе: повтор запроса не создаёт дубль
   created_at INTEGER NOT NULL,
-  cancelled_at INTEGER
+  version INTEGER NOT NULL DEFAULT 1,
+  CHECK (ends_at > starts_at),
+  FOREIGN KEY (room_id, business_id) REFERENCES rooms(id, business_id) -- бронь не может попасть в чужой зал
 );
--- Второй рубеж защиты: даже при ошибке в коде БД не даст занять одно место дважды.
-CREATE UNIQUE INDEX IF NOT EXISTS uq_seat
-  ON bookings(calendar_id, starts_at, seat) WHERE cancelled_at IS NULL;
-CREATE UNIQUE INDEX IF NOT EXISTS uq_client_slot
-  ON bookings(calendar_id, starts_at, client_id) WHERE cancelled_at IS NULL;
-CREATE INDEX IF NOT EXISTS ix_admin ON calendar_admins(user_id);
-CREATE INDEX IF NOT EXISTS ix_google ON users(google_sub);
-CREATE INDEX IF NOT EXISTS ix_owner ON calendars(owner_id);
+-- Второй рубеж защиты: даже при ошибке в коде база не примет пересекающиеся брони одного зала.
+-- Бронь не длиннее суток, поэтому проверяется только соседний отрезок, а не вся история зала.
+CREATE TRIGGER IF NOT EXISTS no_overlap_insert BEFORE INSERT ON bookings WHEN NEW.status <> 'cancelled'
+BEGIN
+  SELECT RAISE(ABORT, 'overlap') WHERE EXISTS (
+    SELECT 1 FROM bookings WHERE room_id = NEW.room_id AND status <> 'cancelled'
+      AND starts_at < NEW.ends_at AND starts_at > NEW.starts_at - 86400000 AND ends_at > NEW.starts_at);
+END;
+CREATE TRIGGER IF NOT EXISTS no_overlap_update BEFORE UPDATE OF room_id, starts_at, ends_at, status ON bookings
+WHEN NEW.status <> 'cancelled'
+BEGIN
+  SELECT RAISE(ABORT, 'overlap') WHERE EXISTS (
+    SELECT 1 FROM bookings WHERE room_id = NEW.room_id AND status <> 'cancelled' AND id <> NEW.id
+      AND starts_at < NEW.ends_at AND starts_at > NEW.starts_at - 86400000 AND ends_at > NEW.starts_at);
+END;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_external ON bookings(business_id, external_id) WHERE external_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS ix_room_time ON bookings(room_id, starts_at) WHERE status <> 'cancelled';
+CREATE INDEX IF NOT EXISTS ix_business_time ON bookings(business_id, starts_at);
 CREATE INDEX IF NOT EXISTS ix_client ON bookings(client_id, starts_at);
--- Transactional outbox: событие пишется в одной транзакции с записью.
+CREATE INDEX IF NOT EXISTS ix_promo ON bookings(business_id, promo) WHERE promo IS NOT NULL;
+CREATE INDEX IF NOT EXISTS ix_series ON bookings(series_id) WHERE series_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS ix_admin ON business_admins(user_id);
+CREATE INDEX IF NOT EXISTS ix_google ON users(google_sub);
+CREATE INDEX IF NOT EXISTS ix_owner ON businesses(owner_id);
+CREATE INDEX IF NOT EXISTS ix_room ON rooms(business_id);
+-- Исходящие события (transactional outbox): пишутся в одной транзакции с изменением брони.
 CREATE TABLE IF NOT EXISTS webhook_events (
   id TEXT PRIMARY KEY,
+  business_id INTEGER NOT NULL REFERENCES businesses(id),
   booking_id INTEGER NOT NULL REFERENCES bookings(id),
+  type TEXT NOT NULL,
   payload TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','delivered','failed')),
   attempts INTEGER NOT NULL DEFAULT 0,
   next_attempt_at INTEGER NOT NULL,
-  last_result TEXT
+  last_result TEXT,
+  created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS ix_event_booking ON webhook_events(booking_id);
+CREATE INDEX IF NOT EXISTS ix_event_business ON webhook_events(business_id, created_at);
 CREATE INDEX IF NOT EXISTS ix_events_due ON webhook_events(status, next_attempt_at);
+-- Входящие события: ответ хранится, чтобы повтор получил его же и ничего не изменил.
+CREATE TABLE IF NOT EXISTS inbound_events (
+  business_id INTEGER NOT NULL REFERENCES businesses(id),
+  id TEXT NOT NULL,
+  type TEXT NOT NULL,
+  booking_id INTEGER,
+  body_hash TEXT NOT NULL,
+  http_status INTEGER NOT NULL,
+  response TEXT NOT NULL,
+  repeats INTEGER NOT NULL DEFAULT 0,
+  received_at INTEGER NOT NULL,
+  PRIMARY KEY (business_id, id)
+);
+CREATE INDEX IF NOT EXISTS ix_inbound ON inbound_events(business_id, received_at);
 `;
 
-const VERSION = '5';
+const VERSION = '6';
 
 /**
  * SQLite не умеет снимать UNIQUE со столбца, а удалить таблицу, на которую ссылаются, нельзя.
@@ -110,11 +176,65 @@ function allowSeveralCalendars(db) {
 }
 
 /**
+ * Запись на приём становится арендой залов. Календарь превращается в бизнес, а каждое место группы в отдельный
+ * зал: так ни одна прежняя запись не теряется и не пересекается с другой.
+ * @param {Db} db
+ */
+function calendarsToRooms(db) {
+  const indexes = ['ix_admin', 'ix_google', 'ix_owner', 'ix_client', 'ix_event_booking', 'ix_events_due'];
+  for (const index of indexes) db.exec(`DROP INDEX IF EXISTS ${index}`);
+  db.exec('ALTER TABLE bookings RENAME TO old_bookings');
+  db.exec('ALTER TABLE webhook_events RENAME TO old_webhook_events');
+  db.exec(SCHEMA);
+  const addRoom = db.prepare(
+    'INSERT INTO rooms (business_id, name, hours, min_minutes, price) VALUES (?,?,?,60,0) RETURNING id',
+  );
+  const calendars = db
+    .prepare('SELECT c.*, u.first_name, u.last_name FROM calendars c JOIN users u ON u.id = c.owner_id ORDER BY c.id')
+    .all();
+  for (const c of calendars) {
+    db.prepare('INSERT INTO businesses (id, owner_id, slug, name, timezone, webhook_secret) VALUES (?,?,?,?,?,?)').run(
+      c.id,
+      c.owner_id,
+      c.slug,
+      c.business_name || `${c.first_name} ${c.last_name}`,
+      c.timezone,
+      randomBytes(24).toString('base64url'),
+    );
+    if (!c.configured) continue;
+    const list = JSON.parse(c.hours);
+    const range = [Math.min(...list) * 60, (Math.max(...list) + 1) * 60];
+    const hours = JSON.stringify(Object.fromEntries(JSON.parse(c.days).map((day) => [day, range])));
+    const { seats } = db.prepare('SELECT MAX(seat) AS seats FROM old_bookings WHERE calendar_id = ?').get(c.id);
+    for (let seat = 1; seat <= (seats ?? 1); seat++) {
+      const room = addRoom.get(c.id, `Зал ${seat}`, hours);
+      db.prepare(
+        `INSERT INTO bookings (id, business_id, room_id, client_id, first_name, last_name, starts_at, ends_at,
+           status, price, quote, source, created_by, created_at)
+         SELECT id, calendar_id, ?, client_id, first_name, last_name, starts_at, starts_at + 3600000,
+           CASE WHEN cancelled_at IS NULL THEN 'confirmed' ELSE 'cancelled' END, 0, '{}',
+           CASE WHEN created_by IS NULL THEN 'client' ELSE 'admin' END, created_by, created_at
+         FROM old_bookings WHERE calendar_id = ? AND seat = ?`,
+      ).run(room.id, c.id, seat);
+    }
+  }
+  db.exec('INSERT INTO business_admins SELECT calendar_id, user_id, first_name, last_name FROM calendar_admins');
+  db.exec(`INSERT INTO webhook_events
+    SELECT w.id, b.calendar_id, w.booking_id, 'booking.created', w.payload, w.status, w.attempts, w.next_attempt_at,
+      w.last_result, b.created_at
+    FROM old_webhook_events w JOIN old_bookings b ON b.id = w.booking_id ORDER BY w.rowid`);
+  for (const table of ['old_webhook_events', 'old_bookings', 'calendar_admins', 'calendars']) {
+    db.exec(`DROP TABLE ${table}`);
+  }
+}
+
+/**
  * Как перевести базу предыдущей версии на следующую без потери данных. @type {Record<string, (db: Db) => void>}
  */
 const UPGRADES = {
   3: (db) => db.exec('ALTER TABLE google_sessions ADD COLUMN picture TEXT'),
   4: allowSeveralCalendars,
+  5: calendarsToRooms,
 };
 
 /**
@@ -125,7 +245,7 @@ export function migrate(db) {
   db.transaction(() => {
     const has = (name) => db.prepare("SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = ?").get(name);
     const readVersion = () => db.prepare("SELECT value FROM meta WHERE key = 'schema'").get()?.value;
-    if (has('calendars')) {
+    if (has('calendars') || has('businesses')) {
       let version = has('meta') && readVersion();
       while (version !== VERSION) {
         const upgrade = UPGRADES[version];

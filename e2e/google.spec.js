@@ -1,7 +1,22 @@
 import { join } from 'node:path';
 
+import { addDays, dayStart } from '../public/time.js';
 import { CLIENT_ID, startFakeGoogle } from './fake-google.js';
-import { apiClient, box, expect, person, SCHEDULE, startServer, tempDir, test as base } from './helpers.js';
+import {
+  apiClient,
+  box,
+  confirmCode,
+  expect,
+  fillPerson,
+  HOUR,
+  person,
+  pickSlot,
+  ROOM,
+  startServer,
+  tempDir,
+  test as base,
+  TZ,
+} from './helpers.js';
 
 const test = base.extend({
   secured: async ({}, use) => {
@@ -16,16 +31,22 @@ const test = base.extend({
   },
 });
 
-async function securedCalendar({ google, url }) {
+/** Бизнес владельца, вошедшего через Google. slot: завтра в 12:00 по Москве. */
+async function securedStudio({ google, url }) {
   const admin = apiClient(url);
   await google.signIn(admin);
   const owner = person('Ольга', 'Петрова');
-  expect((await admin.post('/api/auth/register', { ...owner, code: '0000', timezone: SCHEDULE.timezone })).status).toBe(
-    200,
-  );
-  await admin.put('/api/admin/schedule', { ...SCHEDULE, version: 0 });
-  const { calendar, slots } = (await admin.get('/api/admin')).data;
-  return { admin, owner, slug: calendar.slug, startsAt: slots.at(-1).startsAt };
+  const registration = { ...owner, businessName: 'Студия', code: '0000', timezone: TZ };
+  expect((await admin.post('/api/auth/register', registration)).status).toBe(200);
+  const { roomIds } = (await admin.post('/api/admin/rooms', ROOM)).data;
+  const { business, day } = (await admin.get('/api/admin')).data;
+  const date = addDays(day.today, 7);
+  const slot = { roomId: roomIds[0], startsAt: dayStart(date, TZ) + 12 * HOUR };
+  const isFree = async () => {
+    const page = (await apiClient(url).get(`/api/businesses/${business.slug}?date=${date}`)).data;
+    return page.rooms[0].slots.find((s) => s.at === slot.startsAt).free;
+  };
+  return { admin, owner, slug: business.slug, date, slot, isFree };
 }
 
 test('[G1] вход через Google в браузере, затем регистрация по телефону', async ({ page, secured, browserName }) => {
@@ -34,7 +55,7 @@ test('[G1] вход через Google в браузере, затем регис
   await expect(page.getByLabel('Телефон')).toHaveCount(0);
   await page.getByRole('link', { name: 'Войти через Google' }).click();
   await page.getByRole('button', { name: 'Продолжить как anna@example.com' }).click();
-  await expect(box(page, 'Создать календарь')).toBeVisible();
+  await expect(box(page, 'Создать бизнес')).toBeVisible();
   expect(secured.google.lastRequest).toMatchObject({
     client_id: CLIENT_ID,
     response_type: 'id_token',
@@ -48,44 +69,41 @@ test('[G1] вход через Google в браузере, затем регис
   await expect(page.getByRole('link', { name: 'Войти через Google' })).toBeVisible();
 });
 
-test('[G1] клиент возвращается на страницу записи и записывается', async ({ page, secured, browserName }) => {
+test('[G1] клиент возвращается на страницу бронирования и бронирует', async ({ page, secured, browserName }) => {
   test.skip(browserName === 'webkit', 'WebKit не принимает Secure-cookie на http://localhost');
-  const c = await securedCalendar(secured);
+  const c = await securedStudio(secured);
   secured.google.account = { sub: 'g-2', email: 'ivan@example.com' };
-  await page.goto(`${secured.url}/c/${c.slug}`); // расписание видно без входа
-  await page.getByRole('group', { name: 'Время', exact: true }).getByRole('button').last().click();
+  await pickSlot(page, c, '12:00', 'Зал 1', secured.url); // расписание и цена видны без входа
   await page.getByRole('link', { name: 'Войти через Google' }).click();
   await page.getByRole('button', { name: /Продолжить/ }).click();
   await expect(page).toHaveURL(`${secured.url}/c/${c.slug}`);
-  await page.getByRole('group', { name: 'Дата' }).getByRole('button').last().click();
-  await page.getByRole('group', { name: 'Время', exact: true }).getByRole('button').last().click();
-  await page.getByLabel('Имя', { exact: true }).fill('Иван');
-  await page.getByLabel('Фамилия').fill('Смирнов');
-  await page.getByLabel('Телефон').fill(person().phone);
-  await page.getByRole('button', { name: 'Записаться' }).click();
-  await page.getByLabel('Код', { exact: true }).fill('0000');
-  await page.getByRole('button', { name: 'Подтвердить' }).click();
-  await expect(page.getByRole('heading', { name: 'Вы записаны' })).toBeVisible();
+  await pickSlot(page, c, '12:00', 'Зал 1', secured.url);
+  await fillPerson(page, person('Иван', 'Смирнов'));
+  await page.getByRole('button', { name: 'Забронировать' }).click();
+  await confirmCode(page);
+  await expect(page.getByRole('heading', { name: 'Зал забронирован' })).toBeVisible();
 });
 
 test('[G2] без Google код 0000 бесполезен', async ({ secured }) => {
-  const c = await securedCalendar(secured);
+  const c = await securedStudio(secured);
   const anon = apiClient(secured.url);
-  expect((await anon.post('/api/auth/register', { ...person(), code: '0000' })).status).toBe(401);
+  expect((await anon.post('/api/auth/register', { ...person(), businessName: 'Студия', code: '0000' })).status).toBe(
+    401,
+  );
   expect((await anon.post('/api/auth/login', { phone: c.owner.phone, code: '0000' })).status).toBe(401);
-  expect((await anon.book(c.slug, c.startsAt)).status).toBe(401);
-  expect((await anon.get(`/api/calendars/${c.slug}`)).data.slots.at(-1).free).toBe(1); // откат полный
+  expect((await anon.book(c.slug, c.slot)).status).toBe(401);
+  expect(await c.isFree()).toBe(true); // откат полный
 });
 
 test('[G3] номер закреплён за первым аккаунтом Google', async ({ secured }) => {
-  const c = await securedCalendar(secured);
+  const c = await securedStudio(secured);
   secured.google.account = { sub: 'g-evil', email: 'evil@example.com' };
   const evil = apiClient(secured.url);
   await secured.google.signIn(evil);
   for (const res of [
     await evil.post('/api/auth/login', { phone: c.owner.phone, code: '0000' }),
-    await evil.post('/api/auth/register', { ...c.owner, code: '0000' }),
-    await evil.book(c.slug, c.startsAt, c.owner),
+    await evil.post('/api/auth/register', { ...c.owner, businessName: 'Студия', code: '0000' }),
+    await evil.book(c.slug, c.slot, c.owner),
   ]) {
     expect(res.status).toBe(403);
   }
@@ -129,7 +147,9 @@ test('[G5] без идентификатора клиента вход закр�
   try {
     const c = apiClient(server.url);
     expect((await c.get('/auth/google')).status).toBe(503);
-    expect((await c.post('/api/auth/register', { ...person(), code: '0000' })).status).toBe(401);
+    expect((await c.post('/api/auth/register', { ...person(), businessName: 'Студия', code: '0000' })).status).toBe(
+      401,
+    );
   } finally {
     await server.stop();
     dir.remove();
@@ -138,11 +158,11 @@ test('[G5] без идентификатора клиента вход закр�
 
 test('[G6] повторный вход: форма входа первая, номер подставлен', async ({ page, secured, browserName }) => {
   test.skip(browserName === 'webkit', 'WebKit не принимает Secure-cookie на http://localhost');
-  const c = await securedCalendar(secured);
+  const c = await securedStudio(secured);
   await page.goto(secured.url);
   await page.getByRole('link', { name: 'Войти через Google' }).click();
   await page.getByRole('button', { name: /Продолжить/ }).click();
-  await expect(page.locator('section h2')).toHaveText(['Вход', 'Создать календарь']);
+  await expect(page.locator('section h2')).toHaveText(['Вход', 'Создать бизнес']);
   await expect(box(page, 'Вход').getByLabel('Телефон')).toHaveValue(c.owner.phone);
   await page.getByRole('button', { name: 'Получить код' }).click();
   await page.getByLabel('Код', { exact: true }).fill('0000');
@@ -151,7 +171,7 @@ test('[G6] повторный вход: форма входа первая, но
 });
 
 test('[G6] подсказка с номером не видна другому аккаунту Google', async ({ secured }) => {
-  const c = await securedCalendar(secured);
+  const c = await securedStudio(secured);
   expect((await c.admin.get('/api/me')).data.google.phone).toBe(c.owner.phone);
   expect((await apiClient(secured.url).get('/api/me')).data.google.phone).toBeNull();
   secured.google.account = { sub: 'g-other', email: 'other@example.com' };
@@ -203,16 +223,16 @@ test('[G7] фото принимается только с серверов Goog
 });
 
 test('[G3] к одному аккаунту Google привязывается не больше 10 номеров', async ({ secured }) => {
-  const c = await securedCalendar(secured);
+  const c = await securedStudio(secured);
   secured.google.account = { sub: 'g-many', email: 'many@example.com' };
   const many = apiClient(secured.url);
   await secured.google.signIn(many);
   const statuses = [];
   for (let i = 0; i < 12; i++) {
-    const res = await many.post('/api/auth/register', { ...person(), code: '0000' });
+    const res = await many.post('/api/auth/register', { ...person(), businessName: 'Студия', code: '0000' });
     statuses.push(res.status);
   }
   expect(statuses).toEqual([...Array.from({ length: 10 }, () => 200), 403, 403]);
-  expect((await many.book(c.slug, c.startsAt)).status).toBe(403);
-  expect((await apiClient(secured.url).get(`/api/calendars/${c.slug}`)).data.slots.at(-1).free).toBe(1);
+  expect((await many.book(c.slug, c.slot)).status).toBe(403);
+  expect(await c.isFree()).toBe(true);
 });

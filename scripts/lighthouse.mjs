@@ -1,4 +1,4 @@
-// Lighthouse для трёх экранов на телефоне и компьютере. Поднимает сервис на пустой базе с примером календаря.
+// Lighthouse для трёх экранов на телефоне и компьютере. Поднимает сервис на пустой базе с десятью залами.
 // Полные отчёты: .cache/lighthouse. При ARTIFACTS=1 сводка сохраняется в docs/artifacts/lighthouse.md.
 import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -40,9 +40,10 @@ try {
   });
   const owner = { firstName: 'Ольга', lastName: 'Петрова', phone: '+79001234567', code: '0000' };
   await api('POST', '/api/auth/register', { ...owner, businessName: 'Студия', timezone: 'Europe/Moscow' });
-  const schedule = { days: [1, 2, 3, 4, 5, 6, 7], hours: [10, 11, 12, 13], timezone: 'Europe/Moscow' };
-  await api('PUT', '/api/admin/schedule', { ...schedule, format: 'group', capacity: 5, version: 0 });
-  const { calendar } = await api('GET', '/api/admin');
+  const hours = Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map((day) => [day, [540, 1320]]));
+  const room = { name: 'Зал', hours, minMinutes: 60, price: 1000, count: 10 };
+  await api('POST', '/api/admin/rooms', room);
+  const { business } = await api('GET', '/api/admin');
 
   chrome = await launch({
     chromePath: process.env.CHROME_PATH ?? chromium.executablePath(),
@@ -51,7 +52,7 @@ try {
   mkdirSync('.cache/lighthouse', { recursive: true });
   const pages = [
     { name: 'главная', path: '/' },
-    { name: 'календарь клиента', path: `/c/${calendar.slug}` },
+    { name: 'страница клиента', path: `/c/${business.slug}` },
     { name: 'администратор', path: '/admin', extraHeaders: { cookie } },
   ];
   for (const { name, path, extraHeaders } of pages) {

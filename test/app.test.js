@@ -1,235 +1,217 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { createServer } from 'node:http';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 
+import { dayStart, localTime, parseDate, plusWeeks } from '../public/time.js';
 import { createApp } from '../src/app.js';
 import { normalizePhone } from '../src/auth.js';
-import { adminCalendars, availableSlots, calendarBookings, clientBookings } from '../src/booking.js';
 import { openDb as openDatabase } from '../src/db.js';
 import { createGoogle } from '../src/google.js';
+import * as bookings from '../src/modules/bookings.js';
+import { createBusinesses } from '../src/modules/business.js';
+import { nextAttemptAt } from '../src/modules/outbox.js';
+import { calculate } from '../src/modules/pricing.js';
+import { listRooms } from '../src/modules/rooms.js';
+import { isSigned, signedHeaders } from '../src/modules/signature.js';
 import { migrate } from '../src/schema.js';
-import { generateSlots } from '../src/time.js';
-import { deliverDue, nextAttemptAt, validSignature } from '../src/webhook.js';
 
-let db,
-  app,
-  seq = 1_000_000;
-before(async () => {
+const HOUR = 3_600_000;
+const TZ = 'Europe/Moscow';
+const EVERY_DAY = [1, 2, 3, 4, 5, 6, 7];
+const allDay = (from = 0, to = 1440) => Object.fromEntries(EVERY_DAY.map((d) => [d, [from, to]]));
+const ROOM = { name: 'Зал', hours: allDay(), minMinutes: 60, price: 1000, rules: [], discounts: [] };
+
+let db;
+let app;
+let seq = 1_000_000;
+before(() => {
   db = openDatabase(':memory:');
-  app = createApp(db, { webhookSecret: 's' });
+  app = createApp(db);
 });
 after(() => db.close());
 
-function client(origin) {
+function client() {
   let cookie = '';
   return async (method, path, body) => {
-    const request = new Request((origin ?? 'http://localhost') + '/api' + path, {
-      method,
-      headers: { cookie, 'content-type': 'application/json' },
-      body: body && JSON.stringify(body),
-    });
-    const res = origin ? await fetch(request) : await app.fetch(request);
+    const res = await app.fetch(
+      new Request(`http://localhost/api${path}`, {
+        method,
+        headers: { cookie, 'content-type': 'application/json' },
+        body: body && JSON.stringify(body),
+      }),
+    );
     const set = res.headers.get('set-cookie');
     if (set) cookie = set.split(';', 1)[0];
     return { status: res.status, ...(await res.json()) };
   };
 }
-const newPhone = () => `+7900${seq++}`;
-const person = () => ({ firstName: 'Анна', lastName: 'Иванова', phone: newPhone(), code: '0000' });
-const everyDay = { days: [1, 2, 3, 4, 5, 6, 7], hours: [10, 11, 12], timezone: 'Europe/Moscow' };
+const person = () => ({ firstName: 'Анна', lastName: 'Иванова', phone: `+7900${seq++}`, code: '0000' });
 
-async function newCalendar(settings, origin) {
-  const admin = client(origin);
-  assert.equal((await admin('POST', '/auth/register', { ...person(), timezone: 'Europe/Moscow' })).status, 200);
-  assert.equal((await admin('PUT', '/admin/schedule', { ...everyDay, ...settings, version: 0 })).status, 200);
-  const { calendar } = await admin('GET', '/admin');
-  const { slots } = await client(origin)('GET', `/calendars/${calendar.slug}`);
-  return { admin, slug: calendar.slug, slots, startsAt: slots.at(-1).startsAt };
-}
-const free = async (slug, startsAt) =>
-  (await client()('GET', `/calendars/${slug}`)).slots.find((s) => s.startsAt === startsAt).free;
-
-test('телефон приводится к одному виду', () => {
-  for (const p of ['89001234567', '+7 (900) 123-45-67', '9001234567']) assert.equal(normalizePhone(p), '+79001234567');
-  assert.equal(normalizePhone('+66 81 234 5678'), '+66812345678');
-  assert.throws(() => normalizePhone('123'));
-});
-
-test('неверный код и пустое имя отклоняются', async () => {
-  assert.equal((await client()('POST', '/auth/register', { ...person(), code: '1111' })).status, 401);
-  assert.equal((await client()('POST', '/auth/register', { ...person(), firstName: ' ' })).status, 400);
-  assert.equal((await client()('GET', '/admin')).status, 401);
-});
-
-test('ссылка не работает, пока расписание не настроено', async () => {
+/** Бизнес с одним залом и время завтра в полдень по Москве. */
+async function studio(room = {}) {
   const admin = client();
-  await admin('POST', '/auth/register', person());
-  const { calendar } = await admin('GET', '/admin');
-  assert.equal((await client()('GET', `/calendars/${calendar.slug}`)).status, 404);
-});
+  await admin('POST', '/auth/register', { ...person(), businessName: 'Студия', timezone: TZ });
+  const { roomIds, error } = await admin('POST', '/admin/rooms', { ...ROOM, ...room });
+  assert.equal(error, undefined);
+  const { business } = await admin('GET', '/admin');
+  const noon = dayStart(localTime(Date.now() + 24 * HOUR, TZ).date, TZ) + 12 * HOUR;
+  const book = (patch) =>
+    client()('POST', `/businesses/${business.slug}/bookings`, {
+      ...person(),
+      roomId: roomIds[0],
+      startsAt: noon,
+      minutes: 60,
+      ...patch,
+    });
+  return { admin, slug: business.slug, roomId: roomIds[0], noon, book };
+}
 
-test('индивидуальный формат: запись, отказ второму, отмена освобождает место', async () => {
-  const { slug, startsAt } = await newCalendar({ format: 'individual' });
-  const first = client();
-  const second = client();
-  const booked = await first('POST', `/calendars/${slug}/bookings`, { ...person(), startsAt });
-  assert.equal(booked.status, 200);
-  assert.equal((await second('POST', `/calendars/${slug}/bookings`, { ...person(), startsAt })).status, 409);
-  assert.equal(await free(slug, startsAt), 0);
-
-  const stranger = client();
-  await stranger('POST', '/auth/register', person());
-  assert.equal((await stranger('POST', `/my/bookings/${booked.bookingId}/cancel`, {})).status, 404);
-
-  assert.equal((await first('POST', `/my/bookings/${booked.bookingId}/cancel`, {})).status, 200);
-  assert.equal(await free(slug, startsAt), 1);
-  assert.equal((await second('POST', `/calendars/${slug}/bookings`, { ...person(), startsAt })).status, 200);
-});
-
-test('клиент видит записи к разным администраторам и не может записаться дважды', async () => {
-  const a = await newCalendar({ format: 'group', capacity: 5 });
-  const b = await newCalendar({ format: 'individual' });
-  const c = client();
-  const p = person();
-  assert.equal((await c('POST', `/calendars/${a.slug}/bookings`, { ...p, startsAt: a.startsAt })).status, 200);
-  assert.equal(
-    (await c('POST', `/calendars/${b.slug}/bookings`, { ...p, code: undefined, startsAt: b.startsAt })).status,
-    200,
-  );
-  assert.equal((await c('POST', `/calendars/${a.slug}/bookings`, { ...p, startsAt: a.startsAt })).status, 409);
-  const { bookings } = await c('GET', '/my/bookings');
-  assert.deepEqual(new Set(bookings.map((x) => x.slug)), new Set([a.slug, b.slug]));
-});
-
-test('нельзя записаться вне расписания', async () => {
-  const { slug, startsAt } = await newCalendar({ format: 'individual' });
-  for (const bad of [startsAt + 1, startsAt + 7 * 3_600_000, Date.now() - 1000, null, 'x']) {
-    assert.equal((await client()('POST', `/calendars/${slug}/bookings`, { ...person(), startsAt: bad })).status, 409);
+test('нормализация телефона', () => {
+  for (const raw of ['+7 900 123-45-67', '8 (900) 123-45-67', '9001234567']) {
+    assert.equal(normalizePhone(raw), '+79001234567');
   }
+  for (const bad of ['', '123', 'abc', undefined, '+0000000000']) assert.throws(() => normalizePhone(bad));
 });
 
-test('уменьшение вместимости сохраняет записи и закрывает слот', async () => {
-  const { admin, slug, startsAt } = await newCalendar({ format: 'group', capacity: 3 });
-  for (let index = 0; index < 2; index++) {
-    await client()('POST', `/calendars/${slug}/bookings`, { ...person(), startsAt });
-  }
-  await admin('PUT', '/admin/schedule', { ...everyDay, format: 'individual', version: 1 });
-  assert.equal(await free(slug, startsAt), 0);
-  assert.equal((await admin('GET', '/admin')).bookings.length, 2);
-});
+// 15 января 2027 года: пятница
+const friday = Date.UTC(2027, 0, 15, 14); // 17:00 в Москве
+const evening = { days: [1, 2, 3, 4, 5], from: 1080, to: 1440, price: 2000 };
+const price = (room, startsAt, minutes, extra = {}) =>
+  calculate({ ...ROOM, ...room }, { startsAt, minutes, timezone: TZ, ...extra });
 
-test('слоты учитывают пояс и перевод часов', () => {
-  const cal = { timezone: 'Europe/Berlin', days: [7], hours: [2, 10] };
-  // 29 марта 2026: в Берлине 02:00 не существует, 10:00 — уже летнее время (UTC+2)
-  const slots = generateSlots(cal, Date.UTC(2026, 2, 28, 12), 2);
+test('[R3.4] бронь через границу тарифов считается по частям', () => {
+  const q = price({ rules: [evening] }, friday, 150); // 17:00–19:30: час по 1000 и полтора по 2000
   assert.deepEqual(
-    slots.map((s) => new Date(s).toISOString()),
-    ['2026-03-29T08:00:00.000Z'],
+    q.segments.map((s) => [s.rate, (s.endsAt - s.startsAt) / HOUR, s.amount]),
+    [
+      [1000, 1, 1000],
+      [2000, 1.5, 3000],
+    ],
   );
+  assert.equal(q.total, 4000);
 });
 
-test('webhook подписан и повторяется после ошибки', async () => {
-  db.exec("UPDATE webhook_events SET status = 'delivered'");
-  const got = [];
-  const receiver = createServer(async (request, res) => {
-    let body = '';
-    for await (const x of request) body += x;
-    got.push({ body, headers: request.headers });
-    res.writeHead(got.length === 1 ? 500 : 200).end();
-  });
-  await new Promise((r) => receiver.listen(0, r));
-  const options = { url: `http://127.0.0.1:${receiver.address().port}`, secret: 's', retryBaseMs: 0 };
-  const { slug, startsAt } = await newCalendar({ format: 'individual' });
-  const p = person();
-  await client()('POST', `/calendars/${slug}/bookings`, { ...p, startsAt });
-
-  await deliverDue(db, options);
-  assert.equal(db.prepare("SELECT COUNT(*) n FROM webhook_events WHERE status='pending'").get().n, 1);
-  await deliverDue(db, options);
-  await deliverDue(db, options);
-  receiver.close();
-  receiver.closeAllConnections();
-
-  assert.equal(got.length, 2);
-  assert.equal(got[0].headers['x-webhook-id'], got[1].headers['x-webhook-id']);
-  assert.ok(validSignature(got[1].body, got[1].headers['x-webhook-signature'], 's'));
-  const event = JSON.parse(got[1].body);
-  assert.equal(event.type, 'booking.created');
-  assert.equal(event.data.client.phone, p.phone);
-  assert.equal(event.data.startsAt, new Date(startsAt).toISOString());
+test('[R3.2] цена зависит от дня недели и времени, полночь переключает день', () => {
+  assert.equal(price({ rules: [evening] }, friday + 24 * HOUR, 120).total, 2000); // суббота: правило не действует
+  const saturday = { days: [6], from: 0, to: 1440, price: 3000 };
+  assert.equal(price({ rules: [evening, saturday] }, friday + 6 * HOUR, 120).total, 2000 + 3000); // 23:00–01:00
 });
 
-test('два процесса на одной БД: 40 одновременных запросов на 5 мест', { timeout: 30_000 }, async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'booking-'));
-  const ports = [18_411, 18_412];
-  const procs = [];
-  try {
-    for (const port of ports) {
-      const proc = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'src/server.js'], {
-        env: { ...process.env, PORT: port, DB_PATH: join(dir, 'x.db') },
-        stdio: ['ignore', 'pipe', 'inherit'],
-      });
-      procs.push(proc);
-      await new Promise((ok, fail) => {
-        proc.stdout.once('data', ok);
-        proc.once('exit', () => fail(new Error('не запустился')));
-      });
-    }
-    const origins = ports.map((p) => `http://127.0.0.1:${p}`);
-    const { admin, slug, startsAt } = await newCalendar({ format: 'group', capacity: 5 }, origins[0]);
-    const results = await Promise.all(
-      Array.from({ length: 40 }, (_, index) =>
-        client(origins[index % 2])('POST', `/calendars/${slug}/bookings`, { ...person(), startsAt }),
-      ),
-    );
-    assert.equal(results.filter((r) => r.status === 200).length, 5);
-    assert.equal(results.filter((r) => r.status === 409).length, 35);
-    assert.equal((await admin('GET', '/admin')).bookings.length, 5);
-  } finally {
-    await Promise.all(
-      procs.map(
-        (p) =>
-          new Promise((r) => {
-            p.once('exit', r);
-            p.kill();
-          }),
-      ),
-    );
-    rmSync(dir, { recursive: true, force: true });
+test('[R3.3][R6.1] скидка за длительность и промокод применяются по очереди, итог в целых рублях', () => {
+  const discounts = [
+    { minutes: 120, percent: 10 },
+    { minutes: 240, percent: 20 },
+  ];
+  assert.equal(price({ discounts }, friday, 90).total, 1500);
+  assert.equal(price({ discounts }, friday, 120).total, 1800);
+  assert.equal(price({ discounts }, friday, 240).total, 3200);
+  assert.equal(price({ discounts }, friday, 120, { promoPercent: 50 }).total, 900);
+  assert.equal(price({ price: 333 }, friday, 90, { promoPercent: 10 }).total, 450); // 499,5 минус 10% = 449,55
+});
+
+test('[R1.4] закрытое время не считается и не продаётся', () => {
+  const hours = { 5: [600, 1080] };
+  assert.equal(price({ hours }, friday, 60).total, 1000); // 17:00–18:00, ровно до закрытия
+  assert.throws(() => price({ hours }, friday, 90), /закрыт/);
+  assert.throws(() => price({ hours }, friday + 24 * HOUR, 60), /закрыт/);
+});
+
+test('[R3.4] перевод часов: платится прошедшее время, серия держит местное время', () => {
+  const zone = 'Europe/Berlin';
+  const night = dayStart('2027-03-28', zone); // в 02:00 часы переводят на 03:00
+  const q = calculate({ ...ROOM, price: 1000 }, { startsAt: night, minutes: 180, timezone: zone });
+  assert.equal(q.total, 3000);
+  assert.equal(localTime(night + 3 * HOUR, zone).minute, 240);
+  const wednesday = dayStart('2027-03-24', zone) + 18 * HOUR;
+  assert.equal(localTime(plusWeeks(wednesday, 1, zone), zone).minute, 1080);
+  assert.equal(plusWeeks(wednesday, 1, zone) - wednesday, 7 * 24 * HOUR - HOUR);
+});
+
+test('даты: проверка и начало суток', () => {
+  assert.equal(parseDate('2027-02-30'), null);
+  for (const bad of [null, '', '2027-1-1', 'x']) assert.equal(parseDate(bad), null);
+  assert.equal(new Date(dayStart('2027-01-15', TZ)).toISOString(), '2027-01-14T21:00:00.000Z');
+  assert.equal(localTime(dayStart('2027-03-28', 'Asia/Beirut'), 'Asia/Beirut').minute, 60); // полуночи в этот день нет
+});
+
+test('[R2.6][A3] база сама отклоняет пересечение и чужой зал, даже если ошибётся код', async () => {
+  const one = await studio();
+  const two = await studio();
+  assert.equal((await one.book()).status, 200);
+  const row = db.prepare('SELECT * FROM bookings WHERE room_id = ?').get(one.roomId);
+  const insert = (patch) => {
+    const values = { ...row, ...patch };
+    delete values.id;
+    const names = Object.keys(values);
+    return db
+      .prepare(`INSERT INTO bookings (${names.join(',')}) VALUES (${names.map(() => '?').join(',')}) RETURNING id`)
+      .get(...Object.values(values));
+  };
+  const at = (from, to) => ({ starts_at: one.noon + from * HOUR, ends_at: one.noon + to * HOUR });
+  for (const range of [at(0, 1), at(-1, 0.5), at(0.5, 2), at(-1, 2), at(0.25, 0.5)]) {
+    assert.throws(() => insert(range), /overlap/);
   }
+  const next = insert(at(1, 2)); // встык можно
+  assert.throws(() => db.prepare('UPDATE bookings SET starts_at = ? WHERE id = ?').run(one.noon, next.id), /overlap/);
+  const cancelled = insert({ status: 'cancelled' });
+  assert.throws(() => db.prepare("UPDATE bookings SET status = 'new' WHERE id = ?").run(cancelled.id), /overlap/);
+  assert.throws(() => insert({ ...at(5, 6), room_id: two.roomId }), /FOREIGN KEY/);
 });
 
-test('[N4] база прежней версии обновляется без потери данных, незнакомая отклоняется', () => {
+test('[R5.4] подпись: время и тело защищены от подмены и повтора', () => {
+  const now = 1_800_000_000_000;
+  const headers = new Headers(signedHeaders('{"a":1}', 'ключ', now));
+  assert.ok(isSigned('{"a":1}', headers, 'ключ', now + 4 * 60_000));
+  assert.ok(!isSigned('{"a":1}', headers, 'ключ', now + 6 * 60_000));
+  assert.ok(!isSigned('{"a":2}', headers, 'ключ', now));
+  assert.ok(!isSigned('{"a":1}', headers, 'другой', now));
+  headers.set('x-webhook-timestamp', String(now + 1));
+  assert.ok(!isSigned('{"a":1}', headers, 'ключ', now));
+  assert.ok(!isSigned('{"a":1}', new Headers(), 'ключ', now));
+});
+
+test('[N4] запись на приём из версии 3 становится арендой без потери данных', () => {
   const old = openDatabase(':memory:');
   // Возвращаем базу к виду версии 3, которая работала на живом сайте.
-  old.exec('DROP TABLE webhook_events; DROP TABLE bookings; DROP TABLE calendar_admins; DROP TABLE calendars');
-  old.exec("ALTER TABLE google_sessions DROP COLUMN picture; UPDATE meta SET value = '3'");
+  old.exec(`DROP TABLE inbound_events; DROP TABLE webhook_events; DROP TABLE bookings; DROP TABLE promo_codes;
+    DROP TABLE rooms; DROP TABLE business_admins; DROP TABLE businesses;
+    ALTER TABLE google_sessions DROP COLUMN picture; UPDATE meta SET value = '3'`);
   old.exec(readFileSync('test/fixtures/schema-v3.sql', 'utf8'));
-  const tables = ['users', 'calendars', 'calendar_admins', 'bookings', 'webhook_events'];
-  const dump = () =>
-    tables.map((t) =>
-      old
-        .prepare(`SELECT * FROM ${t}`)
-        .all()
-        .map((row) => ({ ...row })),
-    );
-  const original = dump();
-  assert.ok(original.every((rows) => rows.length > 0));
+  old.exec(`INSERT INTO bookings (id, calendar_id, client_id, first_name, last_name, starts_at, seat, created_at)
+    VALUES (9, 1, 2, 'Иван', 'Смирнов', 1000, 2, 5)`); // второе место группы на то же время
   migrate(old);
   migrate(old); // повторный запуск безопасен
-  assert.deepEqual(dump(), original);
-  assert.deepEqual(old.prepare('PRAGMA foreign_key_check').all(), []);
-  assert.equal(old.prepare("SELECT value FROM meta WHERE key = 'schema'").get().value, '5');
-
-  const add = (sql) => () => old.exec(sql);
-  add("INSERT INTO calendars (owner_id, slug, timezone) VALUES (1, 'second', 'UTC')")(); // теперь можно
-  assert.throws(add("INSERT INTO calendar_admins VALUES (99, 1, 'A', 'B')"), /FOREIGN KEY/);
-  const booking = 'INSERT INTO bookings (calendar_id, client_id, first_name, last_name, starts_at, seat, created_at)';
-  assert.throws(add(`${booking} VALUES (1, 2, 'A', 'B', 1000, 1, 1)`), /UNIQUE/); // защита мест на месте
+  const all = (sql) =>
+    old
+      .prepare(sql)
+      .all()
+      .map((row) => ({ ...row }));
+  assert.deepEqual(all('SELECT id, owner_id, slug, name, timezone FROM businesses'), [
+    { id: 1, owner_id: 1, slug: 'first', name: 'Салон', timezone: TZ },
+  ]);
+  assert.deepEqual(all('SELECT name, hours, min_minutes FROM rooms'), [
+    { name: 'Зал 1', hours: '{"1":[600,660]}', min_minutes: 60 },
+    { name: 'Зал 2', hours: '{"1":[600,660]}', min_minutes: 60 },
+  ]);
+  assert.deepEqual(all('SELECT id, room_id, client_id, starts_at, ends_at, status, source FROM bookings ORDER BY id'), [
+    { id: 7, room_id: 1, client_id: 2, starts_at: 900, ends_at: 3_600_900, status: 'cancelled', source: 'admin' },
+    { id: 8, room_id: 1, client_id: 1, starts_at: 1000, ends_at: 3_601_000, status: 'confirmed', source: 'client' },
+    { id: 9, room_id: 2, client_id: 2, starts_at: 1000, ends_at: 3_601_000, status: 'confirmed', source: 'client' },
+  ]);
+  assert.equal(all('SELECT * FROM business_admins').length, 2);
+  assert.deepEqual(all('SELECT id, business_id, type, status FROM webhook_events'), [
+    { id: 'e1', business_id: 1, type: 'booking.created', status: 'pending' },
+  ]);
+  assert.deepEqual(all('PRAGMA foreign_key_check'), []);
+  assert.equal(all("SELECT name FROM sqlite_master WHERE name LIKE 'old_%' OR name LIKE 'calendar%'").length, 0);
+  // Обновлённая база устроена так же, как новая.
+  const shape = (d) =>
+    d
+      .prepare("SELECT type, name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY name")
+      .all()
+      .map(({ type, name, sql }) => [type, name, sql.replaceAll(/\s+|"/g, ' ')])
+      .filter(([, name]) => !['google_sessions', 'users'].includes(name));
+  assert.deepEqual(shape(old), shape(db));
 
   old.exec("UPDATE meta SET value = '99'");
   assert.throws(() => migrate(old), /другой версией/);
@@ -246,13 +228,16 @@ test('[P1] частые запросы идут по индексам и не п
       return real.prepare(sql);
     },
   };
-  adminCalendars(spy, 1);
-  calendarBookings(spy, 1, 0);
-  availableSlots(spy, { id: 1, days: [1], hours: [1], capacity: 1, timezone: 'UTC' }, 0);
-  clientBookings(spy, 1);
+  const business = { id: 1, timezone: TZ };
+  createBusinesses(spy).managedBy(1);
+  listRooms(spy, 1);
+  bookings.bookingsBetween(spy, 1, 0, 1);
+  bookings.waiting(spy, 1, 0);
+  bookings.clientBookings(spy, 1);
+  bookings.dayForClients(spy, business, '2027-01-15', 0);
   nextAttemptAt(spy);
   createGoogle(spy, { required: true, publicUrl: '' }).lastPhone({ sub: 'x' });
-  assert.equal(plans.length, 6);
+  assert.equal(plans.length, 9);
   for (const [sql, plan] of plans) {
     const count = sql.split('?').length - 1;
     const steps = plan.all(...Array.from({ length: count }, () => 1)).map((row) => row.detail);
@@ -262,4 +247,28 @@ test('[P1] частые запросы идут по индексам и не п
     );
   }
   real.close();
+});
+
+test('[A1] новый модуль узнаёт о бронях из событий, а сбой в нём отменяет всю операцию', async () => {
+  const { book, roomId } = await studio();
+  const count = () => db.prepare('SELECT COUNT(*) AS n FROM bookings WHERE room_id = ?').get(roomId).n;
+  const seen = [];
+  const row = db.prepare('SELECT * FROM businesses ORDER BY id DESC').get();
+  const user = db.prepare('SELECT * FROM users LIMIT 1').get();
+  const request = {
+    roomId,
+    startsAt: dayStart(localTime(Date.now() + 48 * HOUR, TZ).date, TZ),
+    minutes: 60,
+    now: Date.now(),
+    source: 'admin',
+    resolveClient: () => ({ user, firstName: 'А', lastName: 'Б' }),
+  };
+  bookings.createBooking(db, (type, b, context) => seen.push([type, b.price, context.source]), row, request);
+  assert.deepEqual(seen, [['booking.created', 1000, 'admin']]);
+  const broken = () => {
+    throw new Error('сбой модуля');
+  };
+  assert.throws(() => bookings.createBooking(db, broken, row, { ...request, startsAt: request.startsAt + HOUR }));
+  assert.equal(count(), 1);
+  assert.equal((await book()).status, 200);
 });
